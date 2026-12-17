@@ -1,0 +1,83 @@
+#ifndef LIVE_TRACK_H
+#define LIVE_TRACK_H
+
+#include "Edition.h"
+
+enum { MAX_SECTIONS = 512, GRID_SIZE = 16, MODELS = 8 };
+extern int numcars, selected_model;
+
+// Rotate the set of paired drivers whenever the player changes model.
+static inline int model_for( int driver )
+{
+    return (selected_model+driver) % MODELS;
+}
+struct CrossSection
+{
+    float distance, half_width, gravity, bank, turn, half_tangent;
+    int center_grip, left_grip, right_grip;
+};
+
+struct FlightSection
+{
+    float height, pitch, roll, yaw, slope;
+    int gap;
+    float run;
+};
+
+struct RacingLine
+{
+    float lane[4], speed, width, length;
+    unsigned flags, left, right;
+    float center[3], forward[3], lateral[3], shoulder[2];
+};
+
+extern int track_number, track_count;
+extern struct CrossSection course[MAX_SECTIONS + 1];
+extern struct FlightSection flight_path[MAX_SECTIONS];
+extern struct RacingLine lines[MAX_SECTIONS];
+extern char track_error[96];
+
+// Load a track and its referenced texture banks without changing the race on failure.
+int change_track( int number );
+
+// Identify the branches where cars must use one of the lateral strips.
+static inline int split_road( int section )
+{
+    return lines[section].width < 900 || (lines[section].flags & 0x20000);
+}
+
+// Run the TRACK5 flight regression without SDL.
+int jump_check( void );
+
+extern int roof_uv, short_view, tour_check, bench_music;
+
+// Check steering, joins and airborne motion on TRACK5.
+int check_motion( void );
+
+// Run a complete race and check positions and service.
+int test_session( void );
+
+// Reset the chase camera history.
+void chase_reset( void );
+
+// Select the wheel animation for the simulated car.
+void wheel_pose( int driver, float distance, float speed );
+
+// Set damage and motion for the current car's smoke trail.
+void damage_pose( int driver, float health, float speed, int tick );
+
+// Set the time step for the vertical camera transition.
+void chase_interval( float seconds );
+
+// Cycle the two chase distances and both onboard views.
+void chase_toggle( void );
+
+// Render the recorded car and camera poses on TRACK5.
+const unsigned char *intro_frame( int frame, int options, int *section );
+
+// Read the engine speed of the driver followed by the intro.
+float intro_rpm( int frame );
+
+enum { INTRO_LAST = 1799 };
+
+#endif

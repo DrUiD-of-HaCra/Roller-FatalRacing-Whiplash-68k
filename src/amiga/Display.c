@@ -1,0 +1,1070 @@
+#include <SDL/SDL.h>
+#include <exec/libraries.h>
+#include <stdio.h>
+#include "Profile.h"
+#include "Track.h"
+static volatile unsigned long mix_total;
+extern int half_rows, start_full;
+#include "engine.h"
+#include "motor.h"
+#include <math.h>
+
+#include <string.h>
+
+// Check the resident library opened by the GCC import stub before using SDL.
+int check_sdl_runtime( void )
+{
+    extern void *SDL12RTGBase;
+    const struct Library *library = SDL12RTGBase;
+    if ( library && (library->lib_Version > 1 || (library->lib_Version == 1 && library->lib_Revision >= 6)) )
+    {
+        return 1;
+    }
+    puts( "Install SDL12RTG.library 1.6 or newer in LIBS: and restart the Amiga." );
+    return 0;
+}
+
+// Render one scene using the shared 68k pipeline.
+extern const unsigned char *drive_frame( float position, float lane, float motion, int mask, int textured );
+
+#include "Profiler.inc"
+#define sections track_count
+
+#include "Driving.inc"
+
+#include "DrivingTests.inc"
+
+#include "Race.inc"
+
+// Force an off-centre player impact and verify yaw reaches the simulation.
+static int check_player_impact( void )
+{
+    struct Race test;
+    restart( &test );
+    test.speed = 10000;
+    motor_set_speed( &test.motor, test.speed );
+    test.rival_distance[0] = 900;
+    test.lanes[0] = 250;
+    test.grid[1].forward = 4000;
+    race_tick( &test, 0.01f, 0, 0, 0 );
+    int spin = test.motor.car.iJumpMomentum;
+    if ( test.contacts != 1 || !spin || test.motor.car.fHealth >= 100 )
+    {
+        return 0;
+    }
+    race_tick( &test, 0.02f, 0, 0, 0 );
+    return abs( test.motor.car.iJumpMomentum ) < abs( spin ) && test.contacts == 1 && test.motor.yaw_step != 0;
+}
+
+#include "JumpTest.inc"
+
+struct PanelSprite
+{
+    int w, h;
+    const unsigned char *data;
+};
+
+#include "UI.inc"
+
+// Paint a transparent indexed panel block into the locked SDL surface.
+static void panel_block( SDL_Surface *screen, int index, int left, int top )
+{
+    const struct PanelSprite *art = &position_art[index];
+    for ( int y = 0; y < art->h; ++y )
+    {
+        unsigned char *row = (unsigned char *)screen->pixels + (top+y)*screen->pitch + left;
+        for ( int x = 0; x < art->w; ++x )
+        {
+            unsigned char pixel = art->data[y*art->w+x];
+            if ( pixel )
+            {
+                row[x] = pixel;
+            }
+        }
+    }
+}
+
+// Transfer the airborne transform to the player mesh.
+extern void flight_pose( int index, int airborne, float lift, float pitch, float roll, float heading );
+
+// Update brake lamps and body lean.
+extern void race_effects( int brake, float dust, float heading, float lean );
+
+// Reset skid history and temporary effects at a new start.
+extern void clear_marks( void );
+
+// Send wheel slip and impact duration to the renderer.
+extern void tire_effects( int slide, float impact );
+
+#include "Tour.inc"
+
+// Start a race or restore the initial state for replay.
+static void start_grid( struct Race *race, int replay );
+
+#include "Tape.inc"
+#include "Session.inc"
+#include "Menu.inc"
+
+// Recreate the indexed surface and reapply the palette after changing video modes.
+static SDL_Surface *video_mode( int full, SDL_Color *colors )
+{
+    Uint32 flags = SDL_SWSURFACE | (full ? SDL_FULLSCREEN : 0);
+    SDL_Surface *s = SDL_SetVideoMode( 320, 200, 8, flags );
+    if ( !s || s->w != 320 || s->h != 200 || s->format->BitsPerPixel != 8 )
+    {
+        return NULL;
+    }
+    SDL_SetColors( s, colors, 0, 256 );
+    SDL_ShowCursor( SDL_DISABLE );
+    return s;
+}
+
+#include "DisplayTests.inc"
+
+// Read the original palette and identify high-contrast ink and background indices.
+static int palette( SDL_Color *colors )
+{
+    unsigned char pal[768];
+    FILE *input = fopen( "PALETTE.PAL", "rb" );
+    if ( !input )
+    {
+        return 0;
+    }
+    int ok = fread( pal, 1, sizeof( pal ), input ) == sizeof( pal );
+    fclose( input );
+    if ( !ok )
+    {
+        return 0;
+    }
+    int lo = 1000, hi = -1;
+    for ( int i = 0; i < 256; ++i )
+    {
+        colors[i].r = pal[i*3] * 255 / 63;
+        colors[i].g = pal[i*3+1] * 255 / 63;
+        colors[i].b = pal[i*3+2] * 255 / 63;
+        colors[i].unused = 0;
+        int v = colors[i].r + colors[i].g + colors[i].b;
+        if ( v > hi )
+        {
+            hi = v;
+            bright = i;
+        }
+        if ( v < lo )
+        {
+            lo = v;
+            dark = i;
+        }
+    }
+    return 1;
+}
+
+// Play the selected track or run a fixed-step replay and profile live frames.
+int drive_display( int replay, int preset, int audio )
+{
+    struct RaceMenu menu = { 0 };
+    int show_titles = 1;
+    if ( replay == 4 && !preset && !start_full )
+    {
+        load_settings( );
+    }
+    int speed_test = replay == 7 || replay == 8;
+    int sample_intro = replay == 7;
+    music_enabled |= bench_music;
+#ifdef TOUR_BENCH
+    enum { WARM = 5, SAMPLES = 1000 };
+#else
+    enum { WARM = 5, SAMPLES = 45 };
+#endif
+    Uint32 durations[SAMPLES];
+    if ( replay == 8 )
+    {
+        replay = 9;
+    }
+    int intro_test = replay == 5;
+    int intro_bench = replay == 6;
+    int paused = replay == 4 && preset > 0;
+    intro_number = replay >= 4 && replay < 9 ? (paused ? preset : 1) : 0;
+    unsigned intro_time = 0;
+    unsigned carry_ms = 0;
+    if ( intro_number )
+    {
+        replay = 0;
+    }
+    int test = replay == 2;
+    int timed = replay == 3;
+    Uint32 split[10] = { 0 };
+    SDL_Color colors[256];
+    if ( !open_profile_timer( ) )
+    {
+        puts( "Could not initialise timer.device for ReadEClock" );
+        return 20;
+    }
+    if ( !palette( colors ) || SDL_Init( SDL_INIT_VIDEO ) < 0 )
+    {
+        printf( "Palette or video error %s\n", SDL_GetError( ) );
+        return 20;
+    }
+    SDL_Surface *screen = video_mode( speed_test || start_full, colors );
+    if ( !screen && start_full && !speed_test )
+    {
+        screen = video_mode( 0, colors );
+    }
+    struct EClockVal stamp;
+    frequency = ReadEClock( &stamp );
+    if ( !screen || !frequency )
+    {
+        SDL_Quit( );
+        return 20;
+    }
+    if ( speed_test && !(screen->flags&SDL_FULLSCREEN) )
+    {
+        SDL_Quit( );
+        return 20;
+    }
+    int sound = audio && start_engine( );
+    struct Race race;
+    start_grid( &race, replay );
+    int flags = saved_options >> 3, mask = saved_options & 3, textured = (saved_options>>2) & 1;
+    int running = 1, failed = 0, sample = 0, switches = 0;
+    unsigned long visited = 0;
+    float dust = 0;
+    reset_window( );
+    if ( replay == 1 || intro_bench || intro_test )
+    {
+        toggle_csv( );
+    }
+    Uint32 previous = SDL_GetTicks( );
+    Uint32 wall_start = previous;
+    while ( running )
+    {
+        if ( test )
+        {
+            test_events( sample );
+        }
+        if ( intro_test )
+        {
+            switch ( sample )
+            {
+                case 1:
+                case 4:
+                    test_key( SDLK_F11, KMOD_NONE );
+                    test_key( SDLK_p, KMOD_NONE );
+                    test_key( SDLK_SPACE, KMOD_NONE );
+                    break;
+                case 2:
+                    test_key( SDLK_RIGHT, KMOD_NONE );
+                    break;
+                case 3:
+                    test_key( SDLK_LEFT, KMOD_NONE );
+                    break;
+                case 5:
+                    test_key( SDLK_HOME, KMOD_NONE );
+                    break;
+                case 6:
+                    test_key( SDLK_RETURN, KMOD_NONE );
+                    break;
+                case 8:
+                    test_key( SDLK_F3, KMOD_NONE );
+                    break;
+                case 10:
+                    test_key( SDLK_i, KMOD_NONE );
+                    break;
+                case 12:
+                    test_key( SDLK_F10, KMOD_NONE );
+                    break;
+                case 13:
+                    test_key( SDLK_DOWN, KMOD_NONE );
+                    test_key( SDLK_RIGHT, KMOD_NONE );
+                    test_key( SDLK_DOWN, KMOD_NONE );
+                    test_key( SDLK_LEFT, KMOD_NONE );
+                    break;
+                case 14:
+                    test_key( SDLK_RETURN, KMOD_NONE );
+                    break;
+                case 15:
+                case 16:
+                case 17:
+                    test_key( SDLK_F3, KMOD_NONE );
+                    break;
+                case 18:
+                    test_key( SDLK_F7, KMOD_NONE );
+                    test_key( SDLK_F8, KMOD_NONE );
+                    test_key( SDLK_F9, KMOD_NONE );
+                    break;
+                case 19:
+                    test_key( SDLK_F10, KMOD_NONE );
+                    test_key( SDLK_ESCAPE, KMOD_NONE );
+                    break;
+                case 20:
+                    test_key( SDLK_i, KMOD_NONE );
+                    break;
+                case 22:
+                case 27:
+                    test_key( SDLK_F10, KMOD_NONE );
+                    break;
+                case 23:
+                case 28:
+                    for ( int i = 0; i < 3; ++i )
+                    {
+                        test_key( SDLK_DOWN, KMOD_NONE );
+                    }
+                    test_key( sample == 23 ? SDLK_RIGHT : SDLK_LEFT, KMOD_NONE );
+                    if ( sample == 23 )
+                    {
+                        test_key( SDLK_DOWN, KMOD_NONE );
+                        test_key( SDLK_DOWN, KMOD_NONE );
+                        test_key( SDLK_RIGHT, KMOD_NONE );
+                    }
+                    break;
+                case 24:
+                case 29:
+                    test_key( SDLK_RETURN, KMOD_NONE );
+                    break;
+                case 25:
+                    race.finish[0] = 100;
+                    race.complete = 1;
+                    break;
+                case 26:
+                    test_key( SDLK_SPACE, KMOD_NONE );
+                    break;
+                case 30:
+                    break;
+                case 31:
+                    test_key( SDLK_k, KMOD_NONE );
+                    test_key( SDLK_n, KMOD_NONE );
+                    break;
+                case 32:
+                    test_key( SDLK_F10, KMOD_NONE );
+                    test_key( SDLK_RETURN, KMOD_NONE );
+                    test_key( SDLK_j, KMOD_NONE );
+                    break;
+                case 34:
+                case 35:
+                    test_key( SDLK_g, KMOD_NONE );
+                    break;
+                case 21:
+                    intro_number = 36;
+                    intro_time = 0;
+                    previous = SDL_GetTicks( );
+                    break;
+            }
+        }
+        if ( sample_intro )
+        {
+            intro_number = sample < WARM ? 1 + sample * 333 : 20 + (sample-WARM) * 40;
+        }
+        begin_frame( );
+        unsigned long input_start = frame_begin;
+        int target = track_number;
+        int change_mode = 0;
+        SDL_Event event;
+        while ( SDL_PollEvent( &event ) )
+        {
+            if ( event.type == SDL_KEYDOWN && !replay && !intro_bench )
+            {
+                SDLKey key = event.key.keysym.sym;
+                if ( key == SDLK_F10 || (menu.open && key == SDLK_ESCAPE) )
+                {
+                    menu.open = !menu.open;
+                    if ( menu.open )
+                    {
+                        menu = (struct RaceMenu){ 1, 0, track_number, selected_model, numcars,
+                                                  0, half_rows * 2 + short_view, music_enabled };
+                    }
+                    if ( sound )
+                    {
+                        SDL_LockAudio( );
+                        menu_audio = menu.open;
+                        SDL_UnlockAudio( );
+                    }
+                    previous = SDL_GetTicks( );
+                    continue;
+                }
+                if ( menu.open )
+                {
+                    if ( menu_input( &menu, key ) )
+                    {
+                        if ( !apply_menu( &menu ) )
+                        {
+                            continue;
+                        }
+                        target = track_number;
+                        carry_ms = 0;
+                        intro_number = 0;
+                        start_grid( &race, 0 );
+                        dust = 0;
+                        if ( sound )
+                        {
+                            SDL_LockAudio( );
+                            menu_audio = 0;
+                            SDL_UnlockAudio( );
+                        }
+                        previous = SDL_GetTicks( );
+                    }
+                    continue;
+                }
+            }
+            if ( event.type == SDL_QUIT || (event.type==SDL_KEYDOWN && event.key.keysym.sym==SDLK_ESCAPE) )
+            {
+                running = 0;
+            }
+            if ( event.type != SDL_KEYDOWN )
+            {
+                continue;
+            }
+            SDLKey pressed = event.key.keysym.sym;
+            if ( !intro_number && cup.series && (pressed == SDLK_F5 || pressed == SDLK_F6 ||
+                 pressed == SDLK_F7 || pressed == SDLK_F8 || pressed == SDLK_i || pressed == SDLK_j) )
+            {
+                message( "CUP ACTIVE   F10 MENU" );
+                continue;
+            }
+            if ( playback && (pressed == SDLK_F5 || pressed == SDLK_F6 || pressed == SDLK_F7 ||
+                 pressed == SDLK_F8 || pressed == SDLK_i) )
+            {
+                playback = 0;
+            }
+            switch ( event.key.keysym.sym )
+            {
+                case SDLK_m:
+                    music_enabled ^= 1;
+                    message( music_enabled ? "MUSIC ON" : "MUSIC OFF" );
+                    break;
+                case SDLK_k:
+                    if ( counted && !saved_round )
+                    {
+                        saved_round = checkpoint( &cup, tour_check ? "qaTourA.sav" : "TourA.sav", tour_check ? "qaTourB.sav" : "TourB.sav" );
+                    }
+                    message( save_settings( mask + 4 * textured + 8 * flags ) ? "CONFIG SAVED" : "CONFIG WRITE FAILED" );
+                    break;
+                case SDLK_n:
+                    if ( !intro_number && !playback )
+                    {
+                        message( save_tape( tour_check ? "qaTour.rpl" : "Tour.rpl" ) ? "REPLAY SAVED" : "NO REPLAY SAVED" );
+                    }
+                    break;
+                case SDLK_j:
+                    if ( !load_tape( tour_check ? "qaTour.rpl" : "Tour.rpl" ) )
+                    {
+                        message( "REPLAY LOAD FAILED" );
+                        break;
+                    }
+                    if ( tape.track != track_number && !change_track( tape.track ) )
+                    {
+                        playback = 0;
+                        tape_begin( );
+                        message( track_error );
+                        break;
+                    }
+                    playback = 1;
+                    intro_number = 0;
+                    target = track_number;
+                    numcars = tape.grid;
+                    selected_model = tape.model;
+                    start_grid( &race, 0 );
+                    dust = 0;
+                    carry_ms = 0;
+                    previous = SDL_GetTicks( );
+                    break;
+                case SDLK_F1:
+                    show_profile = !show_profile;
+                    measuring = show_profile || recording;
+                    break;
+                case SDLK_F2:
+                    toggle_csv( );
+                    break;
+                case SDLK_i:
+                    if ( !replay && !intro_bench )
+                    {
+                        target = 5;
+                        intro_number = 1;
+                        paused = 0;
+                        intro_time = 0;
+                        previous = SDL_GetTicks( );
+                    }
+                    break;
+                case SDLK_h:
+                    show_titles ^= 1;
+                    break;
+                case SDLK_HOME:
+                    if ( intro_number && !intro_bench )
+                    {
+                        intro_number = 1;
+                        intro_time = 0;
+                        previous = SDL_GetTicks( );
+                    }
+                    break;
+                case SDLK_LEFT:
+                case SDLK_RIGHT:
+                    if ( intro_number && !intro_bench )
+                    {
+                        paused = 1;
+                        int step = event.key.keysym.sym == SDLK_LEFT ? -1 : 1;
+                        intro_number = (intro_number-1+INTRO_LAST+step) % INTRO_LAST + 1;
+                    }
+                    break;
+                case SDLK_F3:
+                    if ( !intro_number )
+                    {
+                        chase_toggle( );
+                    }
+                    break;
+                case SDLK_BACKSPACE:
+                    if ( !intro_number && !race.complete && !race.countdown )
+                    {
+                        rescue = !playback;
+                    }
+                    break;
+                case SDLK_g:
+                    if ( !intro_number )
+                    {
+                        set_quality( short_view == 2 ? 0 : 4 );
+                        message( short_view == 2 ? "SPRINT" : "FULL VIEW" );
+                    }
+                    break;
+                case SDLK_F11:
+                    if ( short_view == 2 )
+                    {
+                        short_view = 1;
+                    }
+                    half_rows ^= 1;
+                    message( half_rows ? "320x100 DOUBLE" : "320x200" );
+                    break;
+                case SDLK_F9:
+                    if ( !intro_number )
+                    {
+                        short_view = !short_view;
+                        message( short_view ? "SHORT VIEW" : "FULL VIEW" );
+                    }
+                    break;
+                case SDLK_F7:
+                case SDLK_F8:
+                    if ( intro_bench )
+                    {
+                        break;
+                    }
+                    if ( event.key.keysym.sym == SDLK_F7 )
+                    {
+                        selected_model = (selected_model+1) % MODELS;
+                    }
+                    else
+                    {
+                        numcars = numcars == 5 ? 8 : numcars == 8 ? GRID_SIZE : 5;
+                    }
+                    intro_number = 0;
+                    start_grid( &race, replay );
+                    dust = 0;
+                    previous = SDL_GetTicks( );
+                    break;
+                case SDLK_F5:
+                    if ( intro_bench )
+                    {
+                        break;
+                    }
+#ifdef WHIPLASH_DEMO
+                    target = FIRST_TRACK;
+#else
+                    target = (target+22) % 24 + 1;
+#endif
+                    break;
+                case SDLK_F6:
+                    if ( intro_bench )
+                    {
+                        break;
+                    }
+#ifdef WHIPLASH_DEMO
+                    target = FIRST_TRACK;
+#else
+                    target = target % 24 + 1;
+#endif
+                    break;
+                case SDLK_UP:
+                case SDLK_RETURN:
+                case SDLK_KP_ENTER:
+                    if ( event.key.keysym.sym != SDLK_UP && ((event.key.keysym.mod|SDL_GetModState( ))&KMOD_ALT) )
+                    {
+                        change_mode = 1;
+                    }
+                    else if ( intro_number && !intro_bench )
+                    {
+                        intro_number = 0;
+                        start_grid( &race, replay );
+                        dust = 0;
+                        previous = SDL_GetTicks( );
+                    }
+                    break;
+                case SDLK_F4:
+                    change_mode = 1;
+                    break;
+                case SDLK_p:
+                    roof_uv ^= 1;
+                    message( roof_uv ? "ROOF UV SPAN" : "ROOF UV OFF" );
+                    break;
+                case SDLK_l:
+                    mask ^= 1;
+                    break;
+                case SDLK_r:
+                    mask ^= 2;
+                    break;
+                case SDLK_t:
+                    textured ^= 1;
+                    break;
+                case SDLK_c:
+                    flags ^= 1;
+                    break;
+                case SDLK_b:
+                    flags ^= 2;
+                    break;
+                case SDLK_o:
+                    flags ^= 4;
+                    break;
+                case SDLK_SPACE:
+                    if ( intro_number )
+                    {
+                        paused = !paused && !intro_bench;
+                        previous = SDL_GetTicks( );
+                        break;
+                    }
+                    if ( counted )
+                    {
+                        if ( cup.round == 8 || !saved_round )
+                        {
+                            message( saved_round ? "CUP COMPLETE   F10 MENU" : "PRESS K TO RETRY SAVE" );
+                            break;
+                        }
+                        int next = (cup.series-1) * 8 + cup.round + 1;
+                        if ( !change_track( next ) )
+                        {
+                            message( track_error );
+                            break;
+                        }
+                        target = track_number;
+                    }
+                    playback = 0;
+                    start_grid( &race, replay );
+                    previous = SDL_GetTicks( );
+                    carry_ms = 0;
+                    dust = 0;
+                    break;
+                default:
+                    break;
+            }
+        }
+        if ( !running )
+        {
+            break;
+        }
+        end_stage( INPUT, input_start );
+        if ( target != track_number || change_mode )
+        {
+            if ( target != track_number )
+            {
+                if ( change_track( target ) )
+                {
+                    if ( target != 5 )
+                    {
+                        intro_number = 0;
+                    }
+                    start_grid( &race, replay );
+                    dust = 0;
+                }
+                else
+                {
+                    message( track_error );
+                    failed |= test;
+                }
+            }
+            if ( change_mode )
+            {
+                int full = !(screen->flags&SDL_FULLSCREEN);
+                screen = video_mode( full, colors );
+                if ( !screen || !!(screen->flags&SDL_FULLSCREEN) != full )
+                {
+                    message( "VIDEO MODE UNAVAILABLE" );
+                    screen = video_mode( 0, colors );
+                    failed |= test;
+                }
+                else
+                {
+                    ++switches;
+                }
+                if ( !screen )
+                {
+                    failed = 1;
+                    break;
+                }
+            }
+            reset_window( );
+            previous = last_update;
+            begin_frame( );
+        }
+        Uint32 now = SDL_GetTicks( );
+        if ( !menu.open && intro_number && !paused && !intro_bench && !sample_intro )
+        {
+            intro_time += (now-previous) * 36;
+            intro_number = (intro_number-1+intro_time/1000) % INTRO_LAST + 1;
+            intro_time %= 1000;
+        }
+        unsigned elapsed_ms = now - previous;
+        if ( elapsed_ms > 500 )
+        {
+            elapsed_ms = 500;
+        }
+        if ( tour_check && sample == 30 )
+        {
+            elapsed_ms = 80;
+        }
+        float dt = replay ? 0.04f : elapsed_ms * 0.001f;
+        previous = now;
+        unsigned long keys_start = begin_stage( );
+        Uint8 *keys = SDL_GetKeyState( NULL );
+        int throttle = keys[SDLK_UP];
+        int brake = keys[SDLK_DOWN];
+        int steer = keys[SDLK_RIGHT] - keys[SDLK_LEFT];
+        end_stage( INPUT, keys_start );
+        int starting = race.countdown > 0;
+        int landed = race.flight.landings;
+        int impacts = race.contacts + race.barriers + race.flight.landings;
+        unsigned long physics = begin_stage( );
+        carry_ms = intro_number || menu.open ? 0 : carry_ms + (replay ? 40 : elapsed_ms);
+        int steps = carry_ms / 10;
+        carry_ms %= 10;
+        for ( int step = 0; step < steps; ++step )
+        {
+            if ( replay )
+            {
+                int section = (int)( course_position( lap_distance( race.distance ) ) );
+                float aim = course[section].turn * 0.5f - race.lane / 5500;
+                float error = wrap_heading( aim - race.heading ) - 0.12f * race.steering;
+                steer = (error>0.025f) - (error<-0.025f);
+                brake = track_number == 5 && section >= 130 && section < 154 && race.speed > 13000;
+                throttle = !brake;
+            }
+            if ( replay )
+            {
+                race_tick( &race, 0.01f, throttle, brake, steer );
+            }
+            else if ( !race.complete )
+            {
+                input_tick( &race, &throttle, &brake, &steer );
+            }
+        }
+        end_stage( PHYSICS, physics );
+        if ( cup.series && !counted && race.finish[0] )
+        {
+            score_round( &cup, &race );
+            counted = 1;
+            saved_round = checkpoint( &cup, tour_check ? "qaTourA.sav" : "TourA.sav", tour_check ? "qaTourB.sav" : "TourB.sav" );
+        }
+        if ( sound )
+        {
+            int song = menu.open ? 6 : intro_number ? 5 : 1 + (track_number-1) % 4;
+            if ( !menu.open && !intro_number && race.complete )
+            {
+                song = counted && cup.round == 8 ? (standing( &cup, 0 ) == 1 ? 8 : 9) : 7;
+            }
+            if ( !music_enabled )
+            {
+                song = 0;
+            }
+            if ( song != song_id )
+            {
+                if ( !select_song( song ) )
+                {
+                    music_enabled = 0;
+                    select_song( 0 );
+                    message( "MUSIC FILE UNAVAILABLE" );
+                }
+                previous = SDL_GetTicks( );
+            }
+        }
+        if ( !menu.open )
+        {
+            dust -= dt;
+        }
+        if ( impacts != race.contacts + race.barriers + race.flight.landings )
+        {
+            dust = 0.8f;
+        }
+        for ( int i = 0; i < numcars; ++i )
+        {
+            const struct Flight *pose = i ? &race.rivals[i-1] : &race.flight;
+            damage_pose( i, i ? race.grid[i].health : race.motor.car.fHealth,
+                         i ? race.grid[i].forward : race.speed, (int)( race.elapsed * 36 ) );
+            wheel_pose( i, i ? race.rival_distance[i-1] : race.distance, i ? race.grid[i].forward : race.speed );
+            flight_pose( i, pose->airborne || pose->recovery > 0, pose->lift, pose->pitch, pose->roll, race.grid[i].heading );
+        }
+        int slide = !intro_number && !race.flight.airborne && !race.complete && race.speed > 3600 &&
+                    (brake || abs( race.motor.slip ) > 425);
+        tire_effects( slide, dust - 0.45f );
+        race_effects( brake, dust, race.heading, race.lean );
+        int options = replay && preset >= 0 ? preset : mask + 4 * textured + 8 * flags;
+        const unsigned char *frame;
+        float position;
+        if ( intro_number )
+        {
+            int section;
+            frame = intro_frame( intro_number, options, &section );
+            if ( !frame )
+            {
+                puts( "Cannot load INTRO6" );
+                failed = 1;
+                break;
+            }
+            position = section;
+        }
+        else
+        {
+            race_grid( race.positions, race.lanes, options >> 3 );
+            position = course_position( lap_distance( race.distance ) );
+            chase_interval( menu.open ? 0 : dt );
+            frame = drive_frame( position, race.lane, 0, options & 3, (options >> 2) & 1 );
+        }
+        if ( sound )
+        {
+            unsigned long engine_start = begin_stage( );
+            float rpm = intro_number ? intro_rpm( intro_number ) : race.motor.car.fRPMRatio;
+            engine_state( !intro_number && race.complete ? 0 : rpm, intro_number || replay || throttle,
+                          impacts != race.contacts + race.barriers + race.flight.landings, slide,
+                          landed != race.flight.landings, starting && !race.countdown, race.impact_side );
+            end_stage( ENGINE, engine_start );
+        }
+        unsigned long copy = begin_stage( );
+        if ( SDL_LockSurface( screen ) < 0 )
+        {
+            failed = 1;
+            break;
+        }
+        if ( half_rows )
+        {
+            for ( int y = 0; y < 200; y += 2 )
+            {
+                unsigned char *dst = (unsigned char *)screen->pixels + y * screen->pitch;
+                memcpy( dst, frame + y * 320, 320 );
+                memcpy( dst + screen->pitch, frame + y * 320, 320 );
+            }
+        }
+        else if ( screen->pitch == 320 )
+        {
+            memcpy( screen->pixels, frame, 64000 );
+        }
+        else
+        {
+            for ( int y = 0; y < 200; ++y )
+            {
+                memcpy( (unsigned char *)screen->pixels + y * screen->pitch, frame + y * 320, 320 );
+            }
+        }
+        end_stage( COPY, copy );
+        unsigned long hud_start = begin_stage( );
+        if ( menu.open )
+        {
+            race_menu( screen, &menu );
+        }
+        else if ( intro_number )
+        {
+            if ( !paused && show_titles && !intro_bench )
+            {
+                attract_title( screen, intro_number );
+            }
+            char info[48];
+            snprintf( info, sizeof( info ), " INTRO6 %04d %s ", intro_number, paused ? "PAUSE" : "ENTER DRIVE" );
+            if ( paused || show_profile )
+            {
+                label( screen, 3, 3, info );
+            }
+        }
+        else
+        {
+            if ( counted )
+            {
+                standings( screen );
+            }
+            else
+            {
+                hud( screen, &race );
+                if ( playback )
+                {
+                    label( screen, 85, 181, cursor >= tape.count ? " END REPLAY  SPACE DRIVE " : " REPLAY  SPACE DRIVE " );
+                }
+                else if ( cup.series )
+                {
+                    char info[40];
+                    snprintf( info, sizeof( info ), " CUP %u   ROUND %u OF 8 ", cup.series, cup.round+1 );
+                    label( screen, 110, 180, info );
+                }
+            }
+        }
+        end_stage( HUD, hud_start );
+        unsigned long overlay = begin_stage( );
+        draw_profile( screen );
+        SDL_UnlockSurface( screen );
+        end_stage( OVERLAY, overlay );
+        unsigned long present = begin_stage( );
+        SDL_UpdateRect( screen, 0, 0, 0, 0 );
+        end_stage( PRESENT, present );
+        finish_frame( (int)( position ), race.lap, !!(screen->flags&SDL_FULLSCREEN) );
+        if ( test )
+        {
+            visited |= 1UL << (track_number-1);
+            if ( sample == 29 || sample == 36 || sample == 46 )
+            {
+                char path[32];
+                sprintf( path, "frame%d.bmp", sample );
+                failed |= SDL_SaveBMP( screen, path ) != 0;
+            }
+            if ( sample % 10 == 0 )
+            {
+                printf( "%d track=%d full=%d overlay=%d csv=%d fps=%d\n", sample, track_number,
+                        !!(screen->flags&SDL_FULLSCREEN), show_profile, !!recording, displayed_fps );
+                fflush( stdout );
+            }
+        }
+        if ( intro_test )
+        {
+            if ( sample == 23 || sample == 25 )
+            {
+                failed |= SDL_SaveBMP( screen, sample == 23 ? "cup.bmp" : "points.bmp" ) != 0;
+            }
+            if ( sample == 24 )
+            {
+                failed |= track_number != 1 || cup.series != 1 || !music_enabled || song_id != 1;
+            }
+            if ( sample == 25 )
+            {
+                failed |= !counted || !saved_round || cup.round != 1 || cup.score[0] != 25;
+            }
+            if ( sample == 26 || sample == 29 )
+            {
+                failed |= track_number != 2 || cup.round != 1 || cup.score[0] != 25 || counted;
+            }
+            if ( sample == 33 )
+            {
+                printf( "playback=%d samples=%u music_buffers=%u song=%d\n", playback, tape.count, music_buffers, song_id );
+                failed |= !playback || cup.series || !music_buffers || !tape.count;
+            }
+            if ( sample == 12 || sample == 13 )
+            {
+                failed |= !menu.open;
+            }
+            if ( sample == 14 )
+            {
+                failed |= menu.open || intro_number || selected_model != 1 || numcars != 16 || race.countdown <= 0;
+            }
+            if ( sample == 19 )
+            {
+                failed |= menu.open || selected_model != 2 || numcars != 5 || !short_view;
+            }
+            if ( sample == 13 || sample == 15 || sample == 16 || sample == 17 || sample == 21 )
+            {
+                char shot[24];
+                snprintf( shot, sizeof( shot ), "setup%d.bmp", sample );
+                failed |= SDL_SaveBMP( screen, shot ) != 0;
+            }
+            if ( sample == 34 )
+            {
+                failed |= short_view != 2 || SDL_SaveBMP( screen, "sprint.bmp" ) != 0;
+            }
+            if ( sample == 35 )
+            {
+                failed |= short_view != 0;
+            }
+            failed |= half_rows != ((sample >= 1 && sample < 4) || sample == 34);
+            failed |= roof_uv != (sample < 1 || sample >= 4);
+            if ( sample == 1 || sample == 2 || sample == 3 )
+            {
+                failed |= !paused || intro_number != (sample == 2 ? 2 : 1);
+            }
+            if ( sample == 6 || sample == 8 )
+            {
+                failed |= intro_number != 0;
+            }
+            if ( sample == 10 )
+            {
+                failed |= !intro_number;
+            }
+            printf( "sample=%d intro=%d paused=%d section=%d\n", sample, intro_number, paused, (int)( position ) );
+            fflush( stdout );
+        }
+        if ( speed_test && sample >= WARM )
+        {
+            durations[sample-WARM] = SDL_GetTicks( ) - wall_start;
+        }
+        ++sample;
+        if ( speed_test )
+        {
+            if ( sample == WARM )
+            {
+                wall_start = SDL_GetTicks( );
+            }
+            running = sample < WARM + SAMPLES;
+        }
+        else if ( intro_bench )
+        {
+            running = sample < INTRO_LAST;
+            intro_number = sample + 1;
+        }
+        else if ( intro_test )
+        {
+            running = sample < (tour_check ? 36 : 22);
+        }
+        else if ( replay )
+        {
+            if ( timed && sample % 100 == 0 )
+            {
+                split[sample/100-1] = SDL_GetTicks( ) - wall_start;
+            }
+            running = sample < (test ? 125 : (timed ? 1000 : 2000));
+        }
+        else if ( SDL_GetTicks( ) - previous < 10 )
+        {
+            SDL_Delay( 1 );
+        }
+    }
+    if ( speed_test )
+    {
+#ifdef TOUR_BENCH
+        printf( "track=%d grid=%d jump=%d landing=%d reset=%d lap=%d elapsed=%.3f music=%u\n",
+                track_number, numcars, race.flight.jumps, race.flight.landings, race.flight.recoveries,
+                race.lap, race.elapsed, music_buffers );
+#endif
+        failed |= sample != WARM + SAMPLES || !sound || !callbacks || (bench_music && !music_buffers);
+        if ( !failed )
+        {
+            printf( "frames=%d wall_ms=%lu callbacks=%lu\n", SAMPLES, (unsigned long)( durations[SAMPLES-1] ), callbacks );
+            for ( int i = 0; i < SAMPLES; ++i )
+            {
+                printf( "%d,%lu\n", sample_intro ? 20 + i * 40 : i + WARM,
+                        (unsigned long)( durations[i] - (i ? durations[i-1] : 0) ) );
+            }
+        }
+    }
+    if ( timed )
+    {
+        failed |= sample != 1000 || race.lap < 2 || race.flight.landings == 0;
+        printf( "wall_ms=%lu jumps=%d landings=%d resets=%d\n", (unsigned long)( split[9] ),
+                race.flight.jumps, race.flight.landings, race.flight.recoveries );
+        for ( int i = 0; i < 10; ++i )
+        {
+            printf( "block=%d ms=%lu\n", i + 1, (unsigned long)( split[i]-(i ? split[i-1] : 0) ) );
+        }
+    }
+    stop_csv( );
+    if ( sound )
+    {
+        select_song( 0 );
+        SDL_CloseAudio( );
+    }
+    SDL_Quit( );
+    if ( replay )
+    {
+        printf( "frames=%d tracks=%06lx switches=%d callbacks=%lu log=%s lap=%d last=%.3f rank=%d\n",
+                sample, visited, switches, callbacks, csv_path, race.lap, race.last, race.rank );
+        failed |= show_error || (audio && (!sound || !callbacks));
+        if ( test )
+        {
+            failed |= switches != 2 || visited != TRACK_MASK || sample != 125;
+        }
+    }
+    return failed ? 20 : 0;
+}

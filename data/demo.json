@@ -1,0 +1,133 @@
+{
+  "edition": "Demo",
+  "files": {
+    "PANEL2.BM": [
+      3366,
+      "0171d9cb2ade2e15748370096d631107d6e2c6c5d12004e629a6f0c1b9f0abf8"
+    ],
+    "FONT3.BM": [
+      6769,
+      "cddd00b1a8ca0b505d63870c20188d173422e2d0b3a05c1d99fd976daa406fd2"
+    ],
+    "FONT6.BM": [
+      1156,
+      "65246f79e70905f738d807b0333f31b74a98371be7326bd2be904dac62d72ce6"
+    ],
+    "PANCAR1.BM": [
+      5148,
+      "c69646f367c8bae8b7ed0e120c5575314415c20fd996a8853b938a475a2986e3"
+    ],
+    "PALETTE.PAL": [
+      768,
+      "b1a0dfa84389ada9a96614d35618184e7bd112522701038bf570b8f75228ed39"
+    ],
+    "ENGINE.RAW": [
+      2202,
+      "42f7f3b083a9b73a798abc56600aa5fb74beb5496d5818a5aad5b4b84656dc5f"
+    ],
+    "BASH.RAW": [
+      21704,
+      "0fd0383915cf4855002bd64a541328cd2cdbe41f190c4fde0822310249e04731"
+    ],
+    "GO.RAW": [
+      14658,
+      "9f577edb16b0713f3965f608d3eb436ab021cfb4098f250dcc8b1d5cbb0e88d9"
+    ],
+    "SKID1.RAW": [
+      1498,
+      "135fcf9ab15de665b59b5f2ecf5d33e1be5267a50c8dea90a895d8f6f3bd0cfb"
+    ],
+    "LANDSKID.RAW": [
+      6706,
+      "a6e8e192d645222e2b848d7d5449b1832f7f6c6cc9bfa9699ee5991491f5253c"
+    ],
+    "XAUTO.BM": [
+      45114,
+      "d005738c20fbf6f8f4f1df2d1e7c4c86d913e2f057c1742f34a2ae557a41d25a"
+    ],
+    "XDESILVA.BM": [
+      40565,
+      "8c1e8b39fb1eab1877235bc7ed5c40da6fc06b3983a84344cb3a747fddab0132"
+    ],
+    "XPULSE.BM": [
+      44827,
+      "a0b0f9207029d4e0e48799ad0d2b88f2eb358cbae444a7b996068e792707a7af"
+    ],
+    "XGLOBAL.BM": [
+      46803,
+      "325b6d6b14bd273d08b0a41fad4a86f7ca48e97463768b611f4f42ae961b4fe8"
+    ],
+    "XMILLION.BM": [
+      40914,
+      "59f8a3625fe0bb032da281802d186752de628f8e11d9337aba5d61e4222330f0"
+    ],
+    "XMISSION.BM": [
+      41424,
+      "57131f19fb4cfc01bb2cd37999bec9b8cc3b6667df1c7760d26fa246cce65b5b"
+    ],
+    "XZIZIN.BM": [
+      45772,
+      "6d985d11245b0cce400d300839998a18e9425dae4282d1ccb9e178650def49dd"
+    ],
+    "XREISE.BM": [
+      56742,
+      "f42778dc16afd67790380621edacbabbdebc4b9dd59ad301cf267a3d9dbab990"
+    ],
+    "INGAME1.HMP": [
+      5277,
+      "dcc3210ed0c1d731904443f349a0fcaad3b973c6183c1ca73e42f86ee6b2c9b1"
+    ],
+    "INGAME2.HMP": [
+      9739,
+      "d3902f5127b10742c56ee13a15cfbf5f3bfbf97a026be9255a5786819f0ef5c4"
+    ],
+    "INGAME3.HMP": [
+      2124,
+      "97eb8798178b6d325ffd9277b9832297c13f171e92254e7877513f5dd98ca7be"
+    ],
+    "INGAME4.HMP": [
+      5102,
+      "97528076166d9c405d881c83ca76161d495dcd81a74f656fc7d39d158d0eb067"
+    ],
+    "LEADBORD.HMP": [
+      2262,
+      "4fe9831de517b754312f50d1bf43ac25b3ad3864b9b298a2336a71c6ed64a156"
+    ],
+    "OPTIONS.HMP": [
+      4177,
+      "db812bcc0a747c94bcaf1583c56dcae744b99d80e05038b787ee78cd6cced361"
+    ],
+    "TITLE.HMP": [
+      3633,
+      "a6a067d1559fea08167b9bfa3c0f4230c46e98318f0db41822074e7bd2302ff0"
+    ],
+    "WINONE.HMP": [
+      2599,
+      "02fcfe31654186ea7e9c0ccd43b8b66de67524ecc3c2c1c3c6db0585d53e2d04"
+    ],
+    "WINTWO.HMP": [
+      1555,
+      "4cf52c3f798e07f33b681a34f0be0fa6e1218367306ff1ed8e523bd5c2fc080a"
+    ],
+    "INTRO1.GSS": [
+      911985,
+      "7ed0c5cda1540bb8f8b3ef6a1a4bb1a684c0b09640499462da39806aa3eb3fdb"
+    ],
+    "TRACK5.TRK": [
+      23139,
+      "db6658b1d3c1aa73bbdf62c8e6a17de97d663297fd7593054955c1c2e1a1df9b"
+    ],
+    "BUILDING.DRH": [
+      56027,
+      "3836425586c25aa97c06a787c7ecf66fbeaca699d0949449bb5d2324870000fd"
+    ],
+    "GENTEX.DRH": [
+      34953,
+      "bcbc0ca7bc0afa03b6f6b28fddaa6785a27d91016c3250b7af0a9c1453c55c98"
+    ],
+    "TRACKZER.DRH": [
+      294768,
+      "0e46b721f23baa896cf3b0b385610a783a10581436e4b5303d1cfeebef72fb69"
+    ]
+  }
+}

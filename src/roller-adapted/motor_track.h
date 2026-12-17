@@ -1,0 +1,22 @@
+typedef struct
+{
+  tVec3 pointAy[4];
+  float fTrackHalfLength;
+  float fTrackHalfWidth;
+  int iPitch;
+  int iYaw;
+  int iRoll;
+  int iInnerLanePitchAngle;
+  int iOuterLanePitchAngle;
+  tVec3 gravity;
+  int iBankDelta;
+  int iBankAngleDelta;
+  float fAILine1;
+  float fAILine2;
+  float fAILine3;
+  float fAILine4;
+  int iCenterGrip;
+  int iLeftShoulderGrip;
+  int iRightShoulderGrip;
+  float fAIMaxSpeed;
+} tData;

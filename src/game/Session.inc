@@ -1,0 +1,247 @@
+// Start the interactive countdown and place each opponent on the grid.
+static void start_grid( struct Race *race, int replay )
+{
+    tape_begin( );
+    counted = 0;
+    restart( race );
+    clear_marks( );
+    race->countdown = replay ? 0 : 3;
+}
+
+// Restore the player to a driveable section without gaining distance.
+static void return_to_road( struct Race *race )
+{
+    int s = (int)( course_position( lap_distance( race->distance ) ) );
+    if ( race->flight.airborne )
+    {
+        race->distance = retry_distance( race->flight.launch_distance );
+    }
+    else if ( flight_path[s].gap )
+    {
+        race->distance = retry_distance( race->distance );
+    }
+    chase_reset( );
+    clear_marks( );
+    int recoveries = race->flight.recoveries + 1;
+    int landings = race->flight.landings;
+    int jumps = race->flight.jumps;
+    int roofs = race->flight.roofs;
+    memset( &race->flight, 0, sizeof( race->flight ) );
+    race->flight.recoveries = recoveries;
+    race->flight.landings = landings;
+    race->flight.jumps = jumps;
+    race->flight.roofs = roofs;
+    float health = race->motor.car.fHealth;
+    memset( &race->motor, 0, sizeof( race->motor ) );
+    race->motor.car.fHealth = health;
+    race->motor.car.byCarDesignIdx = selected_model;
+    motor_set_speed( &race->motor, 0 );
+    race->speed = 0;
+    race->lane = 0;
+    race->steering = 0;
+    race->heading = 0;
+    race->lean = 0;
+    race->lateral_speed = 0;
+    race->on_edge = 0;
+}
+
+// Apply the original print_damage palette rules to the PANEL2 instruments.
+static void instruments( SDL_Surface *screen, const tCar *car )
+{
+    const struct PanelSprite *dial = &position_art[0];
+    int damage = (int)( (100-car->fHealth) * 0.13f );
+    int rpm = (int)( car->fRPMRatio * 48 );
+    unsigned char colors[256];
+    for ( int i = 1; i < 49; ++i )
+    {
+        colors[i] = i > rpm ? 0xed : 0xf3;
+    }
+    for ( int i = 49; i < 256; ++i )
+    {
+        colors[i] = damage >= dam_remap[i] ? i : 0x7b;
+    }
+    const unsigned char *src = dial->data;
+    for ( int y = 0; y < dial->h; ++y )
+    {
+        unsigned char *dst = (unsigned char *)screen->pixels + (128+y)*screen->pitch + 240;
+        for ( int x = 0; x < dial->w; ++x )
+        {
+            unsigned char pixel = *src++;
+            if ( pixel )
+            {
+                dst[x] = colors[pixel];
+            }
+        }
+    }
+    int speed = (int)( fabsf( car->fFinalSpeed ) / 3 );
+    int x = 316;
+    do
+    {
+        int digit = 9 + speed % 10;
+        x -= position_art[digit].w - 1;
+        panel_block( screen, digit, x, 155 );
+        speed /= 10;
+    }
+    while ( speed && x > 260 );
+    panel_block( screen, 33, 295, 172 );
+    int gear = (signed char)car->byGearAyMax + 3;
+    if ( gear >= 1 && gear <= 8 )
+    {
+        panel_block( screen, gear, 306, 181 );
+    }
+}
+
+// Draw the speed, transmission, damage, race lights and final standings.
+static void hud( SDL_Surface *screen, const struct Race *race )
+{
+    char line[80];
+    const tCar *car = &race->motor.car;
+    panel_block( screen, 21, 0, 8 );
+    int digit = 22 + race->rank % 10;
+    int x = 59 - position_art[digit].w / 2;
+    if ( race->rank > 9 )
+    {
+        x += 6;
+        panel_block( screen, 23, x - 13, 12 );
+    }
+    panel_block( screen, digit, x, 12 );
+    snprintf( line, sizeof( line ), " LAP %d/3  TIME %.2f  LAST %.2f  BEST %.2f ",
+              race->lap, race->time, race->last, race->best );
+    label( screen, 2, 3, line );
+    instruments( screen, car );
+    snprintf( line, sizeof( line ), " CARS %d ", race->lives );
+    label( screen, 2, 51, line );
+    if ( race->lives <= 0 )
+    {
+        label( screen, 104, 65, " OUT OF CARS - SPACE TO RETRY " );
+    }
+    else if ( race->disabled > 0 )
+    {
+        label( screen, 112, 65, " CAR REPLACEMENT " );
+    }
+    else if ( race->complete )
+    {
+        snprintf( line, sizeof( line ), " FINISH  P%d  %.2f S ", race->rank, race->finish[0] );
+        label( screen, 116, 38, line );
+        for ( int i = 0; i < numcars; ++i )
+        {
+            int place = place_of( race, i );
+            char result[24] = "RACING";
+            if ( race->finish[i] )
+            {
+                snprintf( result, sizeof( result ), "%.2f S", race->finish[i] );
+            }
+            snprintf( line, sizeof( line ), " %d  %s %d  %-10s ", place, i ? "CAR" : "YOU", i + 1, result );
+            label( screen, 116, 43 + place * 8, line );
+        }
+        label( screen, 116, 183, " SPACE TO RACE AGAIN " );
+    }
+    else if ( race->countdown > 0 )
+    {
+        int count = (int)( ceilf( race->countdown ) );
+        static const char *names[] = { "AUTO", "DESILVA", "PULSE", "GLOBAL", "MILLION", "MISSION", "ZIZIN", "REISE" };
+        snprintf( line, sizeof( line ), " F7 %s   F8 %d CARS ", names[selected_model], numcars );
+        label( screen, 110, 75, line );
+        snprintf( line, sizeof( line ), " START IN %d ", count );
+        label( screen, 136, 65, line );
+        for ( int y = 50; y < 60; ++y )
+        {
+            unsigned char *dst = (unsigned char *)screen->pixels + y * screen->pitch + 140;
+            memset( dst, dark, 40 );
+            for ( int j = 0; j < count; ++j )
+            {
+                memset( dst + 2 + 13*j, bright, 10 );
+            }
+        }
+    }
+    else if ( race->elapsed < 1 )
+    {
+        label( screen, 150, 65, " GO " );
+    }
+    else if ( race->service )
+    {
+        label( screen, 120, 65, race->speed == 0 ? " PIT SERVICE " : " STOP FOR REPAIRS " );
+    }
+}
+
+// Run a deterministic race using the replay controls without video or sound.
+int test_session( void )
+{
+    int size = numcars;
+    int bad = cup_test( );
+    numcars = size;
+    if ( bad || tape_test( ) )
+    {
+        return 20;
+    }
+    struct Race race;
+    start_grid( &race, 1 );
+    for ( int i = 0; i < 3; ++i )
+    {
+        race.grid[1].health = 0;
+        for ( int step = 0; step < 201; ++step )
+        {
+            advance_rival( &race, 0, 0.01f );
+        }
+        if ( race.grid[1].health != (i == 2 ? 0 : 100) )
+        {
+            return 20;
+        }
+    }
+    start_grid( &race, 0 );
+    race_tick( &race, 0.01f, 1, 0, 0 );
+    if ( race.distance || race.elapsed || race.countdown >= 3 )
+    {
+        return 20;
+    }
+    race.countdown = 0;
+    race.distance = course[40].distance;
+    race.lane = -3000;
+    race.motor.car.fHealth = 50;
+    for ( int tick = 0; tick < 3; ++tick )
+    {
+        race_tick( &race, 0.01f, 0, 0, 0 );
+    }
+    printf( "service=%d health=%.2f\n", race.service, race.motor.car.fHealth );
+    if ( !race.service || race.motor.car.fHealth != 50.5f )
+    {
+        return 20;
+    }
+    return_to_road( &race );
+    if ( race.speed || race.lane || race.motor.car.fHealth != 50.5f || race.flight.recoveries != 1 )
+    {
+        return 20;
+    }
+    race.motor.car.fHealth = 0;
+    race_tick( &race, 0.01f, 1, 0, 0 );
+    if ( race.lives != 2 || !race.disabled || race.motor.car.fHealth != 100 )
+    {
+        return 20;
+    }
+    if ( !check_traffic( ) || !check_player_impact( ) || !check_landing( ) || !check_missed_jump( ) )
+    {
+        return 20;
+    }
+    puts( "traffic, impact, landing, missed jump OK" );
+    start_grid( &race, 1 );
+    for ( int i = 0; i < 20000 && !race.complete; ++i )
+    {
+        int section = (int)( course_position( lap_distance( race.distance ) ) );
+        float aim = course[section].turn * 0.5f - race.lane / 5500;
+        float error = wrap_heading( aim - race.heading ) - 0.12f * race.steering;
+        int brake = section >= 130 && section < 154 && race.speed > 13000;
+        race_tick( &race, 0.01f, !brake, brake, (error>0.025f) - (error<-0.025f) );
+    }
+    printf( "complete=%d rank=%d best=%.3f elapsed=%.3f contacts=%d rivals=%d avoidance=%d\n",
+            race.complete, race.rank, race.best, race.elapsed, race.contacts, race.rival_contacts, race.avoidance );
+    int places = 0;
+    for ( int i = 0; i < numcars; ++i )
+    {
+        int pos = place_of( &race, i );
+        places |= 1 << pos;
+        printf( "driver=%d place=%d finish=%.3f\n", i, pos, race.finish[i] );
+    }
+    float stopped = race.elapsed;
+    race_tick( &race, 0.01f, 1, 0, 0 );
+    return race.complete && race.elapsed == stopped && race.best > 0 && places == (2<<numcars)-2 && race.avoidance ? 0 : 20;
+}

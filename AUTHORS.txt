@@ -1,0 +1,30 @@
+ROLLER for Amiga
+================
+
+Daniel 'DrUiD' Betke / HaCra
+Amiga adaptation, 15-16 December 2026
+
+The code is based on FatalDecomp/ROLLER, distributed under GNU GPL v3.
+https://github.com/FatalDecomp/ROLLER/commit/306ee81ea02e63f8271edc9e68b0057af5e1c0da
+See LICENSE and the original authorship notices in the source files.
+
+The Amiga version uses parts of the upstream engine, AI, car geometry,
+track object definitions, drawing code and data structures. Changes include
+68k declaration and alignment fixes, SDL 1.2 input, audio and presentation,
+a software renderer, race handling and conversion of user-supplied data.
+The tree is organised by subsystem. The Demo and Full targets share code.
+
+SDL12-RTG 1.2.14-shared-r5 is an external dependency under the LGPL.
+Install SDL12RTG.library 1.6 in LIBS: on the Amiga. The shared SDK contains
+the GCC import archive, library source, licence and build instructions.
+https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/tag/1.2.14-shared-r5
+https://github.com/DrUiD-of-HaCra/SDL12-RTG
+https://github.com/AmigaPorts/libSDL12
+https://github.com/HenrykRichter/libSDL12_Amiga68k
+
+The optional host converter links against libADLMIDI.
+https://github.com/Wohlstand/libADLMIDI
+
+Fatal Racing / Whiplash and the original game data are separate from
+the source licence. Credits include Gremlin Interactive and Interplay
+Productions. No affiliation or endorsement is implied.
