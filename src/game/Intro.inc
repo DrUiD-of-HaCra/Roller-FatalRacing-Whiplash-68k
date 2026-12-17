@@ -52,13 +52,10 @@ static int replay_car( struct IntroCar *car, const unsigned char *p, int model )
     car->model = model;
     car->wheel = (p[26]>>4) & 7;
     const struct RacingLine *line = lines + s;
-    const float unit = 6.28318530718f / 16384;
-    float roll = replay_short( p + 14 ) * unit;
-    float pitch = replay_short( p + 16 ) * unit;
-    float yaw = replay_short( p + 18 ) * unit;
-    float sy = sinf( yaw ), cy = cosf( yaw );
-    float sp = sinf( pitch ), cp = cosf( pitch );
-    float sr = sinf( roll ), cr = cosf( roll );
+    float sy, cy, sp, cp, sr, cr;
+    rotation_pair( replay_short( p + 14 ), &sr, &cr );
+    rotation_pair( replay_short( p + 16 ), &sp, &cp );
+    rotation_pair( replay_short( p + 18 ), &sy, &cy );
     const float origin[] = { 0, -4648, 4200 };
     for ( int k = 0; k < 3; ++k )
     {
@@ -114,8 +111,8 @@ const unsigned char *intro_frame( int frame, int options, int *section )
     }
     unsigned long cam = begin_stage( );
     playing_intro = 1;
-    visibility = masks_ready && options == 63 && roof_uv && track_count == SECTION5 &&
-                 structure_start[track_count] == 392 ? mask_bits : NULL;
+    visibility = z_mode == Z_FULL && masks_ready && options == 63 && roof_uv &&
+                 track_count == SECTION5 && structure_start[track_count] == 392 ? mask_bits : NULL;
 #ifndef MAKE_VISIBILITY
     if ( visibility )
     {
@@ -128,6 +125,14 @@ const unsigned char *intro_frame( int frame, int options, int *section )
     unsigned long prep = begin_stage( );
     const unsigned char *block = replay_data + 833 + 496 * frame;
     unsigned field = visibility ? spans[SKY_ID].test * 256 + spans[SKY_ID].limit : 65535;
+    // Exclude the same sections as prepare_car before decoding six trigonometric terms.
+    int focus = abs( replay_short( block + 6 * 30 + 12 ) );
+    first_section = focus - 6;
+    last_section = focus + 40;
+    if ( focus >= SECTION5 )
+    {
+        return NULL;
+    }
     for ( int i = 0; i < 16; ++i )
     {
         if ( !(field & (1u<<i)) )
@@ -135,7 +140,17 @@ const unsigned char *intro_frame( int frame, int options, int *section )
             continue;
         }
         const unsigned char *driver = block + i * 30;
+        int s = abs( replay_short( driver + 12 ) );
+        if ( s >= SECTION5 || replay_data[673+i] >= MODELS )
+        {
+            return NULL;
+        }
         damage_pose( i, driver[25]&127, (replay_short( driver + 22 )&1023) * 36, frame );
+        if ( section_index( s - first_section ) >= last_section - first_section )
+        {
+            field &= ~(1u<<i);
+            continue;
+        }
         if ( !replay_car( &recorded[i], driver, replay_data[673+i] ) )
         {
             return NULL;
@@ -149,13 +164,15 @@ const unsigned char *intro_frame( int frame, int options, int *section )
     }
     chase_camera( recorded[6].center, recorded[6].basis[0], recorded[6].basis[2], recorded[6].normal, recorded[6].airborne );
     zoom = 120;
-    first_section = focus_section - 6;
-    last_section = focus_section + 40;
     extra_count = 0;
     car_count = 16;
     for ( int i = 0; i < car_count; ++i )
     {
         order[i] = i;
+        if ( z_mode != Z_FULL )
+        {
+            cars[i].distance = -1000;
+        }
         if ( !(field & (1u<<i)) )
         {
             cars[i].count = 0;
@@ -164,12 +181,55 @@ const unsigned char *intro_frame( int frame, int options, int *section )
         }
         prepare_car( cars + i, recorded[i].section + 0.5f, 0 );
     }
+    // The painter's algorithm needs distant cars before the camera car.
+    if ( z_mode != Z_FULL )
+    {
+        sort_grid( );
+    }
     end_stage( PREP, prep );
     unsigned long scene = begin_stage( );
     draw( options & 3 );
     end_stage( SCENE, scene );
     return pixels;
 }
+
+#ifdef SPAN_STATS
+
+// Profile the same warm-up and camera history as maxbench without timing the counters.
+static int check_spans( void )
+{
+    const char *names[] = { "sky", "terrain", "road", "props", "walls", "cars" };
+    puts( "frame,layer,samples,rejected,transparent,written,repeated,perspective,len1,len2,len3_4,len5_8,len9_16,len17_32,len33_64,len65_320" );
+    for ( int i = -BENCH_WARM; i < BENCH_SAMPLES; ++i )
+    {
+        int frame = bench_frame( i + BENCH_WARM, BENCH_STRIDE );
+        int section;
+        memset( span_stats, 0, sizeof( span_stats ) );
+        memset( span_written, 0, sizeof( span_written ) );
+        if ( !intro_frame( frame, 63, &section ) )
+        {
+            return 20;
+        }
+        if ( i < 0 )
+        {
+            continue;
+        }
+        for ( int j = 0; j < SPAN_GROUPS; ++j )
+        {
+            struct SpanStats *s = span_stats + j;
+            s->transparent = s->samples - s->rejected - s->written;
+            printf( "%d,%s,%u,%u,%u,%u,%u,%u", frame, names[j], s->samples, s->rejected,
+                    s->transparent, s->written, s->repeated, s->perspective );
+            for ( int k = 0; k < 8; ++k )
+            {
+                printf( ",%u", s->lengths[k] );
+            }
+            putchar( '\n' );
+        }
+    }
+    return ferror( stdout ) ? 20 : 0;
+}
+#endif
 
 // Capture the same numbered frames as the PC snapshot run.
 static int intro_check( int full )

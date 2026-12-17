@@ -8,6 +8,18 @@ int main( int argc, const char **argv, const char **envp )
     {
         return 20;
     }
+#ifdef SWITCHABLE_Z
+    // Strip the optional renderer argument before processing the game command.
+    if ( argc > 1 )
+    {
+        const char *mode = argv[argc-1];
+        if ( !strcmp( mode, "zbuf" ) || !strcmp( mode, "noz" ) || !strcmp( mode, "hybrid" ) )
+        {
+            z_mode = !strcmp( mode, "noz" ) ? Z_OFF : (!strcmp( mode, "hybrid" ) ? Z_HYBRID : Z_FULL);
+            --argc;
+        }
+    }
+#endif
     if ( argc > 1 && (!strcmp( argv[argc-1], "full" ) || !strcmp( argv[argc-1], "fast" )) &&
          (argc == 2 || (argv[1][0] >= '0' && argv[1][0] <= '9') ||
           !strcmp( argv[1], "speedcheck" ) || !strcmp( argv[1], "racebench" )) )
@@ -91,6 +103,22 @@ int main( int argc, const char **argv, const char **envp )
         }
     }
     setmapsel( cloud_atlas, 18, 0, 5 );
+#ifdef SPAN_STATS
+    if ( argc == 2 && !strcmp( argv[1], "spancheck" ) )
+    {
+        return check_spans( );
+    }
+#endif
+    if ( argc > 1 && !strcmp( argv[1], "maxbench" ) )
+    {
+        if ( argc > 3 || (argc == 3 && strcmp( argv[2], "csv" )) || !load_intro( ) )
+        {
+            puts( "Usage: Track5Cars maxbench [csv] with intro6.gss installed" );
+            return 20;
+        }
+        numcars = GRID_SIZE;
+        return drive_display( argc == 3 ? MAX_BENCH_CSV : MAX_BENCH, 63, 1 );
+    }
     if ( argc > 1 && (!strcmp( argv[1], "speedcheck" ) || !strcmp( argv[1], "racebench" )) )
     {
         int intro = !strcmp( argv[1], "speedcheck" );
@@ -168,10 +196,12 @@ int main( int argc, const char **argv, const char **envp )
     {
         return test_session( );
     }
+#ifndef NO_ZBUFFER
     if ( argc > 1 && !strcmp( argv[1], "depthcheck" ) )
     {
         return depth_check( argc > 2 ) ? 0 : 20;
     }
+#endif
     if ( argc > 1 && !strcmp( argv[1], "regression" ) )
     {
         int ok = check_motion( );

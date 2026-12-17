@@ -99,13 +99,13 @@ static void draw_marks( int section )
                 {
                     int x = p.x + j * dx / steps;
                     int y = p.y + j * dy / steps;
-                    int depth = qa + j * ((qb-qa)/steps);
+                    int depth = sample_depth( qa + j * ((qb-qa)/steps) );
                     for ( int k = x; k <= x + 1; ++k )
                     {
-                        if ( k >= 0 && k < 320 && y >= 0 && y < 200 && depth >= depth_buffer[y*320+k] )
+                        if ( k >= 0 && k < 320 && y >= 0 && y < 200 && depth_passes( y * 320 + k, depth ) )
                         {
                             pixels[y*320+k] = 8;
-                            depth_buffer[y*320+k] = depth;
+                            store_depth( y * 320 + k, depth );
                         }
                     }
                 }
@@ -286,6 +286,20 @@ static void prepare_car( struct PreparedCar *car, float progress, float lane )
         {
             continue;
         }
+        // A projected quad on one row or column cannot produce a span.
+        // Keep the first command so the shadow and effects retain their anchor.
+        if ( car->count )
+        {
+            const tPoint *a = screen + polygon->verts[0];
+            const tPoint *b = screen + polygon->verts[1];
+            const tPoint *c = screen + polygon->verts[2];
+            const tPoint *d = screen + polygon->verts[3];
+            if ( (a->y == b->y && a->y == c->y && a->y == d->y) ||
+                 (a->x == b->x && a->x == c->x && a->x == d->x) )
+            {
+                continue;
+            }
+        }
         tPolyParams face;
         face.uiNumVerts = 4;
         face.iSurfaceType = car_surface( model, driver, polygon->uiTex );
@@ -319,6 +333,23 @@ static void prepare_car( struct PreparedCar *car, float progress, float lane )
     end_stage( SORT, sorted );
 }
 
+// Draw the grid in descending camera distance.
+static void sort_grid( void )
+{
+    unsigned long sorting = begin_stage( );
+    for ( int i = 0; i < car_count; ++i )
+    {
+        int j = i;
+        while ( j > 0 && cars[order[j-1]].distance < cars[i].distance )
+        {
+            order[j] = order[j-1];
+            --j;
+        }
+        order[j] = i;
+    }
+    end_stage( SORT, sorting );
+}
+
 // Place the player and rivals along the centerline, alternating the rival lanes.
 static void prepare_grid( int rivals, float player, float lane, float motion )
 {
@@ -339,16 +370,5 @@ static void prepare_grid( int rivals, float player, float lane, float motion )
         float offset = (i%2) ? -1450.0f : 1450.0f;
         prepare_car( &cars[i], live_grid ? rival_positions[i-1] : position, live_grid ? rival_lanes[i-1] : offset );
     }
-    unsigned long sorting = begin_stage( );
-    for ( int i = 0; i < car_count; ++i )
-    {
-        int j = i;
-        while ( j > 0 && cars[order[j-1]].distance < cars[i].distance )
-        {
-            order[j] = order[j-1];
-            --j;
-        }
-        order[j] = i;
-    }
-    end_stage( SORT, sorting );
+    sort_grid( );
 }

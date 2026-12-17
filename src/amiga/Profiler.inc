@@ -40,6 +40,16 @@ static int show_profile, show_error, displayed_fps, bright, dark;
 static FILE *recording;
 static char csv_path[32], notice[60];
 static Uint32 notice_start;
+
+// Use the same mode name for the hotkey, profiler and CSV.
+static const char *z_label( void )
+{
+#ifdef DEPTH16
+    return "ZBUF Z16";
+#else
+    return z_mode == Z_OFF ? "ZBUF OFF" : (z_mode == Z_HYBRID ? "ZBUF HYBRID" : "ZBUF Z32");
+#endif
+}
 static const char *metric_names[METRICS] = {
     "input", "physics", "ai", "collision", "audio", "camera", "prep", "commands", "sort", "scene",
     "sky", "road", "props", "cars", "walls", "tex", "flat", "copy", "hud", "present", "overlay"
@@ -117,7 +127,7 @@ static void toggle_csv( void )
     {
         fprintf( recording, ",%s_us", metric_names[i] );
     }
-    fprintf( recording, ",intro_frame,roof_uv,scene_rows\n" );
+    fprintf( recording, ",intro_frame,roof_uv,scene_rows,zbuf\n" );
     if ( fflush( recording ) || ferror( recording ) )
     {
         show_error = 1;
@@ -220,7 +230,7 @@ static void finish_frame( int section, int lap, int fullscreen )
         {
             fprintf( recording, ",%lu", micros( perf.ticks[i] ) );
         }
-        fprintf( recording, ",%d,%d,%d\n", intro_number, roof_uv, half_rows ? 100 : 200 );
+        fprintf( recording, ",%d,%d,%d,%s\n", intro_number, roof_uv, half_rows ? 100 : 200, z_label( ) );
         if ( now - flushed >= 1000 )
         {
             flushed = now;
@@ -287,6 +297,7 @@ static void draw_profile( SDL_Surface *screen )
             label( screen, i < 11 ? 167 : 243, 25 + (i%11)*7, buf );
         }
         label( screen, 167, 104, recording ? csv_path : "F2 CSV OFF" );
+        label( screen, 243, 104, z_label( ) );
     }
     if ( *notice && SDL_GetTicks( ) - notice_start < 2000 )
     {

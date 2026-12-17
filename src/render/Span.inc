@@ -5,9 +5,27 @@ int depth_priority;
 int perspective_uv;
 unsigned tile_mask = 0x3f3f;
 static int weighted_u[4], weighted_v[4];
-int depth_buffer[320 * 200];
+int double_sided;
+#ifndef NO_ZBUFFER
+DepthSample depth_buffer[320 * 200];
+#endif
 static int vertex_q[4];
 static int depth_active, flat_color;
+
+#ifdef SPAN_STATS
+struct SpanStats span_stats[SPAN_GROUPS];
+unsigned char span_written[320 * 200];
+int span_group;
+
+// Count repeated writes across all polygon layers, including cutout textures.
+static inline void count_write( const uint8_t *dst )
+{
+    unsigned char *seen = span_written + (dst-scrptr);
+    span_stats[span_group].repeated += *seen;
+    *seen = 1;
+    ++span_stats[span_group].written;
+}
+#endif
 
 struct Edge
 {
@@ -73,6 +91,27 @@ static inline int projected_u( float value )
     return value > 2146435072.0f ? 2146435072 : value < 0 ? 0 : (int)( value );
 }
 
+#if defined( __m68k__ ) && !defined( NO_ZBUFFER ) && !defined( SPAN_STATS )
+// Keep the 30-bit reciprocal depth for interpolation. Only narrow the stored key.
+#ifdef DEPTH16
+#define TEST_DEPTH \
+    "lsl.l #2,%0\n\t" \
+    "swap %0\n\t" \
+    "cmp.w (%4)+,%0\n\t" \
+    "bcs.s 2f\n\t"
+#define WRITE_DEPTH( reg ) "move.w " reg ",-2(%4)\n\t"
+#define PRIORITY_INPUT
+#else
+#define TEST_DEPTH \
+    "and.l #-512,%0\n\t" \
+    "or.l %[priority],%0\n\t" \
+    "cmp.l (%4)+,%0\n\t" \
+    "blt.s 2f\n\t"
+#define WRITE_DEPTH( reg ) "move.l " reg ",-4(%4)\n\t"
+#define PRIORITY_INPUT [priority] "d"(depth_priority),
+#endif
+#endif
+
 // Sample a clipped span from one tile or a horizontal pair.
 static inline void draw_span( const struct Edge *left, const struct Edge *right, uint8_t *row, const uint8_t *tex, int solid, int direct_span )
 {
@@ -84,11 +123,56 @@ static inline void draw_span( const struct Edge *left, const struct Edge *right,
     {
         return;
     }
+#ifdef SPAN_STATS
+    int size = end - first;
+    int bin = size <= 1 ? 0 : size <= 2 ? 1 : size <= 4 ? 2 : size <= 8 ? 3 :
+              size <= 16 ? 4 : size <= 32 ? 5 : size <= 64 ? 6 : 7;
+    ++span_stats[span_group].lengths[bin];
+    span_stats[span_group].samples += size;
+    if ( perspective_uv )
+    {
+        span_stats[span_group].perspective += size;
+    }
+#else
     if ( !tex && direct_span && flat_color >= 0 )
     {
         memset( row + first, flat_color, end - first );
         return;
     }
+#if !defined( MAKE_VISIBILITY ) && !defined( NO_ZBUFFER )
+    // A single visible sample on the left edge needs no horizontal gradients.
+    if ( depth_active && !direct_span && end - first == 1 && first == x0 )
+    {
+        uint8_t *pixel = row + first;
+        DepthSample *stored = depth_buffer + (pixel-scrptr);
+        int key = ordered_depth( left->q );
+        if ( key >= *stored )
+        {
+            if ( !tex )
+            {
+                *pixel = flat_color < 0 ? shade_levels[-flat_color-1][*pixel] : flat_color;
+                *stored = key;
+                return;
+            }
+            unsigned u = left->u;
+            unsigned v = left->v;
+            if ( perspective_uv )
+            {
+                float scale = 1073741824.0f / left->q;
+                u = projected_u( left->u * scale );
+                v = (int)( left->v * scale );
+            }
+            uint8_t color = tex[(((v>>16)&0xff00) | (u>>24)) & tile_mask];
+            if ( color )
+            {
+                *pixel = color;
+                *stored = key;
+            }
+        }
+        return;
+    }
+#endif
+#endif
     int width = x1 - x0;
     int du = (right->u-left->u) / width;
     int dv = (right->v-left->v) / width;
@@ -97,7 +181,9 @@ static inline void draw_span( const struct Edge *left, const struct Edge *right,
     uint8_t *dst = row + first;
     if ( depth_active )
     {
-        int *buffer = depth_buffer + (dst-scrptr);
+#ifndef NO_ZBUFFER
+        DepthSample *buffer = depth_buffer + (dst-scrptr);
+#endif
         int dq = (right->q-left->q) / width;
         int q = left->q + (first-x0) * dq;
         int length = end - first;
@@ -132,7 +218,7 @@ static inline void draw_span( const struct Edge *left, const struct Edge *right,
                 du = (next_u-(int)( u )) / count_px;
                 dv = (next_v-(int)( v )) / count_px;
             }
-#ifdef __m68k__
+#if defined( __m68k__ ) && !defined( SPAN_STATS )
             if ( solid && direct_span )
             {
                 unsigned index;
@@ -154,6 +240,7 @@ static inline void draw_span( const struct Edge *left, const struct Edge *right,
                     : "d7", "cc", "memory" );
                 q += count_px * dq;
             }
+#ifndef NO_ZBUFFER
             else if ( solid )
             {
                 unsigned index;
@@ -161,20 +248,16 @@ static inline void draw_span( const struct Edge *left, const struct Edge *right,
                 __asm__ volatile(
                     "1:\n\t"
                     "move.l %3,%0\n\t"
-                    "and.l #-512,%0\n\t"
-                    "or.l %11,%0\n\t"
-                    "cmp.l (%4),%0\n\t"
-                    "blt.s 2f\n\t"
-                    "move.l %0,(%4)\n\t"
+                    TEST_DEPTH
+                    WRITE_DEPTH( "%0" )
                     "move.l %2,%0\n\t"
                     "swap %0\n\t"
                     "move.l %1,%%d7\n\t"
                     "rol.l #8,%%d7\n\t"
                     "move.b %%d7,%0\n\t"
-                    "and.w %12,%0\n\t"
+                    "and.w %[mask],%0\n\t"
                     "move.b (%7,%0.w),(%5)\n"
                     "2:\n\t"
-                    "addq.l #4,%4\n\t"
                     "addq.l #1,%5\n\t"
                     "add.l %8,%1\n\t"
                     "add.l %9,%2\n\t"
@@ -182,9 +265,10 @@ static inline void draw_span( const struct Edge *left, const struct Edge *right,
                     "dbra %6,1b"
                     : "=&d"(index), "+&d"(u), "+&d"(v), "+&d"(q),
                       "+&a"(buffer), "+&a"(dst), "+&d"(count)
-                    : "a"(tex), "g"(du), "g"(dv), "g"(dq), "dm"(depth_priority), "dm"((unsigned short)tile_mask)
+                    : "a"(tex), "a"(du), "a"(dv), "a"(dq), PRIORITY_INPUT [mask] "d"((unsigned short)tile_mask)
                     : "d7", "cc", "memory" );
             }
+#endif
             else if ( direct_span && tex )
             {
                 unsigned index;
@@ -210,6 +294,7 @@ static inline void draw_span( const struct Edge *left, const struct Edge *right,
                     : "d7", "cc", "memory" );
                 q += count_px * dq;
             }
+#ifndef NO_ZBUFFER
             else if ( tex )
             {
                 unsigned index, key;
@@ -217,23 +302,19 @@ static inline void draw_span( const struct Edge *left, const struct Edge *right,
                 __asm__ volatile(
                     "1:\n\t"
                     "move.l %3,%0\n\t"
-                    "and.l #-512,%0\n\t"
-                    "or.l %12,%0\n\t"
-                    "cmp.l (%4),%0\n\t"
-                    "blt.s 2f\n\t"
+                    TEST_DEPTH
                     "move.l %0,%[saved]\n\t"
                     "move.l %2,%0\n\t"
                     "swap %0\n\t"
                     "move.l %1,%%d7\n\t"
                     "rol.l #8,%%d7\n\t"
                     "move.b %%d7,%0\n\t"
-                    "and.w %13,%0\n\t"
+                    "and.w %[mask],%0\n\t"
                     "move.b (%8,%0.w),%0\n\t"
                     "beq.s 2f\n\t"
                     "move.b %0,(%5)\n\t"
-                    "move.l %[saved],(%4)\n"
+                    WRITE_DEPTH( "%[saved]" )
                     "2:\n\t"
-                    "addq.l #4,%4\n\t"
                     "addq.l #1,%5\n\t"
                     "add.l %9,%1\n\t"
                     "add.l %10,%2\n\t"
@@ -241,9 +322,10 @@ static inline void draw_span( const struct Edge *left, const struct Edge *right,
                     "dbra %6,1b"
                     : "=&d"(index), "+&d"(u), "+&d"(v), "+&d"(q),
                       "+&a"(buffer), "+&a"(dst), "+&d"(count), [saved] "=&a"(key)
-                    : "a"(tex), "g"(du), "g"(dv), "g"(dq), "dm"(depth_priority), "dm"((unsigned short)tile_mask)
+                    : "a"(tex), "a"(du), "a"(dv), "a"(dq), PRIORITY_INPUT [mask] "d"((unsigned short)tile_mask)
                     : "d7", "cc", "memory" );
             }
+#endif
             else
 #endif
             {
@@ -256,7 +338,15 @@ static inline void draw_span( const struct Edge *left, const struct Edge *right,
                         depth_conflict( (int)( dst - scrptr ) );
                     }
 #endif
+#ifdef SPAN_STATS
+                    if ( !direct_span && key < *buffer )
+                    {
+                        ++span_stats[span_group].rejected;
+                    }
+#endif
+#ifndef NO_ZBUFFER
                     if ( direct_span || key >= *buffer )
+#endif
                     {
                         uint8_t color = tex ? tex[(((v>>16)&0xff00) | (u>>24)) & tile_mask] : flat_color;
                         if ( color || !tex )
@@ -265,14 +355,21 @@ static inline void draw_span( const struct Edge *left, const struct Edge *right,
                             owners[dst-scrptr] = object_id;
                             touched_cars |= active_car;
 #endif
+#ifndef NO_ZBUFFER
                             if ( !direct_span )
                             {
                                 *buffer = key;
                             }
+#endif
+#ifdef SPAN_STATS
+                            count_write( dst );
+#endif
                             *dst = !tex && flat_color < 0 ? shade_levels[-flat_color-1][*dst] : color;
                         }
                     }
+#ifndef NO_ZBUFFER
                     ++buffer;
+#endif
                     ++dst;
                     u += du;
                     v += dv;
@@ -286,7 +383,7 @@ static inline void draw_span( const struct Edge *left, const struct Edge *right,
         while ( length );
         return;
     }
-#ifdef __m68k__
+#if defined( __m68k__ ) && !defined( SPAN_STATS )
     unsigned index;
     int count = end - first - 1;
     if ( solid )
@@ -333,6 +430,9 @@ static inline void draw_span( const struct Edge *left, const struct Edge *right,
         uint8_t color = tex[((v>>16)&0x3f00) | ((u>>24)&63)];
         if ( color )
         {
+#ifdef SPAN_STATS
+            count_write( dst );
+#endif
             *dst = color;
         }
         ++dst;
@@ -341,6 +441,10 @@ static inline void draw_span( const struct Edge *left, const struct Edge *right,
     }
 #endif
 }
+
+#undef TEST_DEPTH
+#undef WRITE_DEPTH
+#undef PRIORITY_INPUT
 
 // Walk convex edges with fixed-point interpolation and preserve transparent texels.
 void polyt( tPoint *points, int count, uint8_t *tex )
@@ -382,6 +486,12 @@ void polyt( tPoint *points, int count, uint8_t *tex )
     {
         return;
     }
+    // The projected Y axis points down. Keep shadows and two-sided materials.
+    if ( z_mode == Z_OFF && depth_active && !double_sided && flat_color >= 0 && (int)( winding ) < 0 )
+    {
+        return;
+    }
+    int depth_limit = z_mode == Z_OFF ? 0 : bounds.limit;
     unsigned key = (((uintptr_t)tex>>6)^((uintptr_t)tex>>14)) & 1023;
     int solid = tex && solid_tiles[key] == tex;
     if ( depth_active && tile_mask == 0x3f7f )
@@ -426,7 +536,7 @@ void polyt( tPoint *points, int count, uint8_t *tex )
         {
             if ( !half_rows || !(y&1) )
             {
-                draw_span( &l, &r, row, tex, solid, y < bounds.test || y >= bounds.limit );
+                draw_span( &l, &r, row, tex, solid, y < bounds.test || y >= depth_limit );
             }
             advance_edge( &l );
             advance_edge( &r );
@@ -440,7 +550,12 @@ void polyt( tPoint *points, int count, uint8_t *tex )
 // Use the same fixed-point edges for flat colors, opaque surfaces and cutouts.
 void depth_face( tPolyParams *face, const float *z, uint8 *tile, int color )
 {
-    for ( int i = 0; i < face->uiNumVerts; ++i )
+    int vertices = face->uiNumVerts;
+    if ( z_mode == Z_OFF && !perspective_uv )
+    {
+        vertices = 0;
+    }
+    for ( int i = 0; i < vertices; ++i )
     {
         vertex_q[i] = depth_key( z[i] );
         if ( perspective_uv )

@@ -5,6 +5,11 @@ static void draw_terrain( struct Strip *strip, int s, int next )
     {
         return;
     }
+    if ( z_mode == Z_HYBRID )
+    {
+        // Keep Z on intersections with another range of the course.
+        bounds.limit = extra_count ? 200 : 0;
+    }
     prepare_strip( strip, s, next, 1 );
     for ( int k = 0; k < 5; ++k )
     {
@@ -14,6 +19,10 @@ static void draw_terrain( struct Strip *strip, int s, int next )
             continue;
         }
         draw_strip( strip, k, id, track_uv[s][k+6], k == 2 );
+    }
+    if ( z_mode == Z_HYBRID )
+    {
+        bounds = full_rows;
     }
 }
 
@@ -66,9 +75,25 @@ static int visible_section( int step )
 
 static int reverse_sections;
 
+// Draw the buildings assigned to one visible section.
+static void draw_structures( int s, unsigned flags )
+{
+    for ( int f = structure_start[s]; (flags&128) && f < structure_start[s+1]; ++f )
+    {
+        if ( !visible_face( BUILDING_ID + f ) )
+        {
+            continue;
+        }
+        const struct StructureFace *face = &structures[f];
+        const float *points[] = { face->corners[0], face->corners[1], face->corners[2], face->corners[3] };
+        draw_track_quad( points, face->surface, face->flags );
+    }
+}
+
 // Draw the visible sections across either side of the lap boundary.
 static void draw( int mask )
 {
+    SPAN_GROUP( SKY_SPANS );
     unsigned long sky_start = begin_stage( );
     int ground_color = scenery[focus_section].ground;
     float sky_up = axes[2][1] * zoom;
@@ -104,17 +129,19 @@ static void draw( int mask )
     struct Strip strip;
     strip.next = -1;
     strip.row = 0;
-    if ( half_rows )
+#ifndef NO_ZBUFFER
+    if ( z_mode != Z_OFF && half_rows )
     {
         for ( int y = 0; y < 200; y += 2 )
         {
-            memset( depth_buffer + y * 320, 0, 320 * sizeof( int ) );
+            memset( depth_buffer + y * 320, 0, 320 * sizeof( depth_buffer[0] ) );
         }
     }
-    else
+    else if ( z_mode != Z_OFF )
     {
         memset( depth_buffer, 0, sizeof( depth_buffer ) );
     }
+#endif
 #ifdef MAKE_VISIBILITY
     memset( owners, -1, sizeof( owners ) );
 #endif
@@ -122,6 +149,7 @@ static void draw( int mask )
     scrptr1 = pixels + winw;
     if ( !sprint && (detail&4) )
     {
+        SPAN_GROUP( TERRAIN_SPANS );
         unsigned long ground = begin_stage( );
         for ( int i = start; i != stop; i += delta )
         {
@@ -130,7 +158,8 @@ static void draw( int mask )
             {
                 depth_priority = far - i;
                 int s = section_index( section );
-                if ( !visibility || visibility[2*s+1] )
+                // Detached terrain belongs behind the entire course.
+                if ( z_mode != Z_FULL ? !attached_land[s] : (!visibility || visibility[2*s+1]) )
                 {
                     draw_terrain( &strip, s, section_index( s + 1 ) );
                 }
@@ -138,9 +167,34 @@ static void draw( int mask )
         }
         end_stage( PROPS, ground );
     }
+    struct Strip roadside;
+    roadside.next = -1;
+    roadside.row = 0;
+    int building_step = far;
     strip.next = -1;
     for ( int step = start; step != stop; step += delta )
     {
+        // Large buildings can extend into the next section. Paint them before its
+        // roadside panels, even across a skipped section in the extra view range.
+        if ( z_mode != Z_FULL && (detail&4) )
+        {
+            unsigned long props = begin_stage( );
+            while ( building_step >= first_section && building_step >= step - 1 )
+            {
+                int anchor = visible_section( building_step );
+                --building_step;
+                if ( anchor != first_section - 1 )
+                {
+                    int id = section_index( anchor );
+                    if ( structure_start[id+1] - structure_start[id] > 1 )
+                    {
+                        depth_priority = far - building_step - 1;
+                        draw_structures( id, 255 );
+                    }
+                }
+            }
+            end_stage( PROPS, props );
+        }
         int section = visible_section( step );
         if ( section == first_section - 1 )
         {
@@ -155,9 +209,28 @@ static void draw( int mask )
         int next = section_index( s + 1 );
         unsigned long part = begin_stage( );
         depth_priority = far - step;
+        if ( z_mode != Z_FULL )
+        {
+            if ( detail & 4 )
+            {
+                draw_billboard( s, right, forward );
+                if ( !sprint && attached_land[s] )
+                {
+                    draw_terrain( &roadside, s, next );
+                }
+            }
+            end_stage( PROPS, part );
+            part = begin_stage( );
+        }
+        SPAN_GROUP( ROAD_SPANS );
         if ( flags & 7 )
         {
             prepare_strip( &strip, s, next, 0 );
+        }
+        if ( z_mode == Z_OFF )
+        {
+            // Both sides of the road are visible on loops.
+            double_sided = 1;
         }
         for ( int e = 0; e < 3; ++e )
         {
@@ -165,33 +238,52 @@ static void draw( int mask )
             {
                 continue;
             }
+            if ( z_mode == Z_HYBRID )
+            {
+                // Only the center may bypass Z. Both shoulders still occlude walls.
+                bounds.limit = e == 1 && !extra_count ? 0 : 200;
+            }
             draw_strip( &strip, e, material[s][e], track_uv[s][e], 1 );
+            if ( z_mode == Z_HYBRID )
+            {
+                bounds = full_rows;
+            }
+        }
+        if ( z_mode == Z_OFF )
+        {
+            double_sided = 0;
         }
         end_stage( ROAD, part );
-        part = begin_stage( );
-        if ( detail & 4 )
+        if ( z_mode != Z_FULL )
         {
-            for ( int f = structure_start[s]; (flags&128) && f < structure_start[s+1]; ++f )
+            // Single panels sit in front of their own verge and behind the barrier.
+            if ( (detail&4) && structure_start[s+1] - structure_start[s] == 1 )
             {
-                if ( !visible_face( BUILDING_ID + f ) )
-                {
-                    continue;
-                }
-                const struct StructureFace *face = &structures[f];
-                const float *points[] = { face->corners[0], face->corners[1], face->corners[2], face->corners[3] };
-                draw_track_quad( points, face->surface, face->flags );
-            }
-            if ( visible_face( s*16+6 ) )
-            {
-                draw_billboard( s, right, forward );
+                part = begin_stage( );
+                draw_structures( s, flags );
+                end_stage( PROPS, part );
             }
         }
-        end_stage( PROPS, part );
+        else
+        {
+            part = begin_stage( );
+            SPAN_GROUP( PROP_SPANS );
+            if ( detail & 4 )
+            {
+                draw_structures( s, flags );
+                if ( visible_face( s*16+6 ) )
+                {
+                    draw_billboard( s, right, forward );
+                }
+            }
+            end_stage( PROPS, part );
+        }
         if ( !playing_intro && mark_count && !flight_path[s].gap )
         {
             draw_marks( s );
         }
         part = begin_stage( );
+        SPAN_GROUP( WALL_SPANS );
         draw_walls( s, next, mask, 0 );
         end_stage( WALLS, part );
     }
@@ -203,6 +295,7 @@ static void draw( int mask )
     if ( detail & 1 )
     {
         unsigned long part = begin_stage( );
+        SPAN_GROUP( CAR_SPANS );
         // Shade the completed road before drawing the entire field.
         for ( int i = 0; i < car_count; ++i )
         {
@@ -238,6 +331,10 @@ static void draw( int mask )
                     const float *z = cars[i].face_z[index];
                     tPolyParams face = cars[i].faces[index];
                     unsigned int id = face.iSurfaceType & 255;
+                    if ( z_mode == Z_OFF )
+                    {
+                        double_sided = face.iSurfaceType & (SURFACE_FLAG_FLIP_BACKFACE|SURFACE_FLAG_BACK);
+                    }
                     if ( (detail & 2) && (face.iSurfaceType & 256) && id < 54 )
                     {
                         int flags = !!(face.iSurfaceType&SURFACE_FLAG_FLIP_HORIZ) + 2 * !!(face.iSurfaceType&SURFACE_FLAG_FLIP_VERT);
@@ -256,6 +353,10 @@ static void draw( int mask )
                         end_stage( FLAT, raster );
                     }
                 }
+                if ( z_mode == Z_OFF )
+                {
+                    double_sided = 0;
+                }
                 damage_trail( i );
                 if ( !playing_intro && !flying[i] && (i ? effect_time < brake_until[i] : braking) &&
                      cars[i].distance > 1100 && cars[i].distance < 32000 )
@@ -264,7 +365,7 @@ static void draw( int mask )
                     {
                         tPoint lamp = cars[i].lamps[j];
                         if ( (unsigned)lamp.x < 320 && (unsigned)lamp.y < 200 &&
-                             depth_key( cars[i].distance - 900 ) >= depth_buffer[lamp.y*320+lamp.x] )
+                             depth_passes( lamp.y * 320 + lamp.x, sample_depth( depth_key( cars[i].distance - 900 ) ) ) )
                         {
                             dot( lamp.x, lamp.y, 0xe7 );
                         }
@@ -297,6 +398,7 @@ static void draw( int mask )
 #ifdef MAKE_VISIBILITY
     active_car = 0;
 #endif
+    SPAN_GROUP( WALL_SPANS );
     if ( glass_count )
     {
         unsigned long part = begin_stage( );

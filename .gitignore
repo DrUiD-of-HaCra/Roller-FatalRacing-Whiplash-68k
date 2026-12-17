@@ -37,6 +37,7 @@
 !/src/render/Span.inc
 !/src/render/Vehicles.inc
 !/src/render/Visibility.inc
+!/src/render/ZBuffer.h
 !/src/roller/3d.h
 !/src/roller/carplans.c
 !/src/roller/carplans.h

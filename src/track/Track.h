@@ -78,6 +78,13 @@ const unsigned char *intro_frame( int frame, int options, int *section );
 // Read the engine speed of the driver followed by the intro.
 float intro_rpm( int frame );
 
-enum { INTRO_LAST = 1799 };
+enum { INTRO_LAST = 1799, MAX_BENCH = 10, MAX_BENCH_CSV = 11 };
+enum { BENCH_WARM = 5, BENCH_STRIDE = 10, BENCH_SAMPLES = (INTRO_LAST+1) / BENCH_STRIDE };
+
+// Reproduce the same camera history in the timing and pixel-counting builds.
+static inline int bench_frame( int sample, int stride )
+{
+    return sample < BENCH_WARM ? 1 + sample * 333 : stride / 2 + (sample-BENCH_WARM) * stride;
+}
 
 #endif

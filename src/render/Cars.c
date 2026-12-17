@@ -10,6 +10,10 @@ static float terrain[MAX_SECTIONS][6][3];
 static int material[MAX_SECTIONS][11];
 static unsigned char track_uv[MAX_SECTIONS][11];
 static unsigned char no_ground[MAX_SECTIONS], roof_cap[MAX_SECTIONS];
+static unsigned char attached_land[MAX_SECTIONS];
+#ifdef SWITCHABLE_Z
+int z_mode = Z_FULL;
+#endif
 
 struct Wall
 {
@@ -186,6 +190,29 @@ static struct IntroCar recorded[16], cockpit;
 int short_view;
 int half_rows, start_full, tour_check, bench_music;
 
+// Cache exact sinf/cosf pairs for the 14-bit replay and camera angles.
+static inline void rotation_pair( int angle, float *sine, float *cosine )
+{
+    static float pairs[16384][2];
+    int index = abs( angle );
+    const float unit = 6.28318530718f / 16384;
+    if ( index >= 16384 )
+    {
+        *sine = sinf( angle * unit );
+        *cosine = cosf( angle * unit );
+        return;
+    }
+    float *pair = pairs[index];
+    if ( pair[0] == 0 && pair[1] == 0 )
+    {
+        float radians = index * unit;
+        pair[0] = sinf( radians );
+        pair[1] = cosf( radians );
+    }
+    *sine = angle < 0 ? -pair[0] : pair[0];
+    *cosine = pair[1];
+}
+
 #include "Chase.inc"
 
 static int wheel_frame[GRID_SIZE];
@@ -248,13 +275,13 @@ static void draw_particle( const float *point, int tile, float radius )
                 depth_conflict( offset );
             }
 #endif
-            if ( color && q >= depth_buffer[offset] )
+            if ( color && depth_passes( offset, q ) )
             {
 #ifdef MAKE_VISIBILITY
                 touched_cars |= active_car;
 #endif
                 pixels[offset] = color;
-                depth_buffer[offset] = q;
+                store_depth( offset, q );
             }
         }
     }
@@ -556,6 +583,11 @@ static int back_facing( const float *points[4] )
 // Apply the authored UV reflections around the near clipping path.
 static void draw_track_quad( const float *points[4], int material_id, int flags )
 {
+    int previous_side = double_sided;
+    if ( z_mode == Z_OFF )
+    {
+        double_sided |= flags & 8;
+    }
     if ( (flags&8) && back_facing( points ) )
     {
         int back = reverse_tile[material_id];
@@ -571,6 +603,10 @@ static void draw_track_quad( const float *points[4], int material_id, int flags 
         reflect_uv( flags );
     }
     draw_quad( points, material_id );
+    if ( z_mode == Z_OFF )
+    {
+        double_sided = previous_side;
+    }
     if ( flags )
     {
         reflect_uv( flags );
@@ -806,7 +842,9 @@ static int benchmark( void )
 }
 
 #include "Load.inc"
+#ifndef NO_ZBUFFER
 #include "DepthTest.inc"
+#endif
 #include "Intro.inc"
 #include "BodyViews.inc"
 

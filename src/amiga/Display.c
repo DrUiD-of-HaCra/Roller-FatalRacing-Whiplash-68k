@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include "Profile.h"
 #include "Track.h"
+#include "ZBuffer.h"
 static volatile unsigned long mix_total;
 extern int half_rows, start_full;
 #include "engine.h"
@@ -167,15 +168,28 @@ int drive_display( int replay, int preset, int audio )
     {
         load_settings( );
     }
+    int max_test = replay == MAX_BENCH || replay == MAX_BENCH_CSV;
+    int log_test = replay == MAX_BENCH_CSV;
+    if ( max_test )
+    {
+        replay = 7;
+        half_rows = 0;
+        short_view = 0;
+        roof_uv = 1;
+        music_enabled = 1;
+    }
     int speed_test = replay == 7 || replay == 8;
     int sample_intro = replay == 7;
     music_enabled |= bench_music;
+    enum { WARM = BENCH_WARM, INTRO_SAMPLES = BENCH_SAMPLES };
 #ifdef TOUR_BENCH
-    enum { WARM = 5, SAMPLES = 1000 };
+    enum { RACE_SAMPLES = 1000 };
 #else
-    enum { WARM = 5, SAMPLES = 45 };
+    enum { RACE_SAMPLES = 45 };
 #endif
-    Uint32 durations[SAMPLES];
+    const int samples = max_test ? INTRO_SAMPLES : (sample_intro ? 45 : RACE_SAMPLES);
+    const int stride = max_test ? BENCH_STRIDE : 40;
+    Uint32 durations[RACE_SAMPLES > INTRO_SAMPLES ? RACE_SAMPLES : INTRO_SAMPLES];
     if ( replay == 8 )
     {
         replay = 9;
@@ -229,7 +243,7 @@ int drive_display( int replay, int preset, int audio )
     unsigned long visited = 0;
     float dust = 0;
     reset_window( );
-    if ( replay == 1 || intro_bench || intro_test )
+    if ( replay == 1 || intro_bench || intro_test || log_test )
     {
         toggle_csv( );
     }
@@ -243,6 +257,16 @@ int drive_display( int replay, int preset, int audio )
         }
         if ( intro_test )
         {
+#ifdef SWITCHABLE_Z
+            if ( sample == 1 || sample == 2 || sample == 6 )
+            {
+                test_key( SDLK_z, KMOD_NONE );
+            }
+            if ( sample == 3 || sample == 4 || sample == 7 || sample == 8 )
+            {
+                test_key( SDLK_z, KMOD_LSHIFT );
+            }
+#endif
             switch ( sample )
             {
                 case 1:
@@ -351,7 +375,7 @@ int drive_display( int replay, int preset, int audio )
         }
         if ( sample_intro )
         {
-            intro_number = sample < WARM ? 1 + sample * 333 : 20 + (sample-WARM) * 40;
+            intro_number = bench_frame( sample, stride );
         }
         begin_frame( );
         unsigned long input_start = frame_begin;
@@ -360,6 +384,15 @@ int drive_display( int replay, int preset, int audio )
         SDL_Event event;
         while ( SDL_PollEvent( &event ) )
         {
+            if ( max_test )
+            {
+                if ( event.type == SDL_QUIT || (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) )
+                {
+                    running = 0;
+                    failed = 1;
+                }
+                continue;
+            }
             if ( event.type == SDL_KEYDOWN && !replay && !intro_bench )
             {
                 SDLKey key = event.key.keysym.sym;
@@ -596,6 +629,24 @@ int drive_display( int replay, int preset, int audio )
                 case SDLK_F4:
                     change_mode = 1;
                     break;
+#ifdef SWITCHABLE_Z
+                case SDLK_z:
+                    if ( !speed_test && !intro_bench && !replay )
+                    {
+                        if ( event.key.keysym.mod & KMOD_SHIFT )
+                        {
+                            z_mode = z_mode == Z_HYBRID ? Z_FULL : Z_HYBRID;
+                        }
+                        else
+                        {
+                            z_mode = z_mode == Z_OFF ? Z_FULL : Z_OFF;
+                        }
+                        reset_window( );
+                        frame_interval = 0;
+                        message( z_label( ) );
+                    }
+                    break;
+#endif
                 case SDLK_p:
                     roof_uv ^= 1;
                     message( roof_uv ? "ROOF UV SPAN" : "ROOF UV OFF" );
@@ -922,6 +973,14 @@ int drive_display( int replay, int preset, int audio )
         }
         if ( intro_test )
         {
+#ifdef SWITCHABLE_Z
+            if ( sample >= 1 && sample <= 8 )
+            {
+                static const int expected[] = { Z_OFF, Z_FULL, Z_HYBRID, Z_FULL, Z_FULL, Z_OFF, Z_HYBRID, Z_FULL };
+                failed |= z_mode != expected[sample-1];
+                puts( z_label( ) );
+            }
+#endif
             if ( sample == 23 || sample == 25 )
             {
                 failed |= SDL_SaveBMP( screen, sample == 23 ? "cup.bmp" : "points.bmp" ) != 0;
@@ -986,6 +1045,11 @@ int drive_display( int replay, int preset, int audio )
             printf( "sample=%d intro=%d paused=%d section=%d\n", sample, intro_number, paused, (int)( position ) );
             fflush( stdout );
         }
+        if ( max_test && (options != 63 || half_rows || short_view || !roof_uv || !intro_number ||
+                          !(screen->flags&SDL_FULLSCREEN) || (log_test && (!recording || show_error))) )
+        {
+            failed = 1;
+        }
         if ( speed_test && sample >= WARM )
         {
             durations[sample-WARM] = SDL_GetTicks( ) - wall_start;
@@ -997,7 +1061,7 @@ int drive_display( int replay, int preset, int audio )
             {
                 wall_start = SDL_GetTicks( );
             }
-            running = sample < WARM + SAMPLES;
+            running = running && !failed && sample < WARM + samples;
         }
         else if ( intro_bench )
         {
@@ -1028,13 +1092,20 @@ int drive_display( int replay, int preset, int audio )
                 track_number, numcars, race.flight.jumps, race.flight.landings, race.flight.recoveries,
                 race.lap, race.elapsed, music_buffers );
 #endif
-        failed |= sample != WARM + SAMPLES || !sound || !callbacks || (bench_music && !music_buffers);
+        failed |= sample != WARM + samples || !sound || !callbacks || (bench_music && !music_buffers);
         if ( !failed )
         {
-            printf( "frames=%d wall_ms=%lu callbacks=%lu\n", SAMPLES, (unsigned long)( durations[SAMPLES-1] ), callbacks );
-            for ( int i = 0; i < SAMPLES; ++i )
+            printf( "frames=%d wall_ms=%lu callbacks=%lu\n", samples, (unsigned long)( durations[samples-1] ), callbacks );
+            if ( max_test )
             {
-                printf( "%d,%lu\n", sample_intro ? 20 + i * 40 : i + WARM,
+                unsigned long elapsed = durations[samples-1];
+                unsigned long rate = elapsed ? samples * 100000UL / elapsed : 0;
+                printf( "full=320x200 grid=%d music_buffers=%u csv=%d fps=%lu.%02lu\n",
+                        numcars, music_buffers, log_test, rate / 100, rate % 100 );
+            }
+            for ( int i = 0; i < samples; ++i )
+            {
+                printf( "%d,%lu\n", sample_intro ? stride / 2 + i * stride : i + WARM,
                         (unsigned long)( durations[i] - (i ? durations[i-1] : 0) ) );
             }
         }

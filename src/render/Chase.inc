@@ -99,12 +99,9 @@ static void chase_camera( const float *center, const float *forward, const float
     float dy = target[1] - eye[1];
     float dz = target[2] - eye[2];
     const float unit = 6.28318530718f / 16384;
-    float yaw = (int)( atan2f( dx, dz ) / unit ) * unit;
-    float pitch = (int)( atan2f( dy, sqrtf( dx * dx + dz * dz ) ) / unit ) * unit;
-    float sy = sinf( yaw );
-    float cy = cosf( yaw );
-    float sp = sinf( pitch );
-    float cp = cosf( pitch );
+    float sy, cy, sp, cp;
+    rotation_pair( (int)( atan2f( dx, dz ) / unit ), &sy, &cy );
+    rotation_pair( (int)( atan2f( dy, sqrtf( dx * dx + dz * dz ) ) / unit ), &sp, &cp );
     axes[0][0] = cy;
     axes[0][1] = 0;
     axes[0][2] = -sy;

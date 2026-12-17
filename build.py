@@ -14,13 +14,23 @@ units = (
 )
 
 # Keep the renderer and ROLLER model tables on the same aligned ABI.
-def build( edition, cc, sdk ):
+def build( edition, cc, sdk, renderer ):
     out = root / "build" / edition
+    if renderer != "normal":
+        out = out / renderer
     objects = out / "obj"
     objects.mkdir( parents = True, exist_ok = True )
     flags = [cc, "-O2", "-fsigned-char", "-mcrt=nix20", "-mcpu=68060", "-mhard-float", "-D_HAVE_STDINT_H"]
     flags.extend( "-I" + folder for folder in folders )
     flags.append( "-I" + str( sdk / "include" ) )
+    if renderer == "stats":
+        flags.append( "-DSPAN_STATS" )
+    if renderer == "noz":
+        flags.append( "-DNO_ZBUFFER" )
+    if renderer == "hybrid":
+        flags.append( "-DHYBRID_Z" )
+    if renderer == "z16":
+        flags.append( "-DDEPTH16" )
     if edition == "demo":
         flags.append( "-DWHIPLASH_DEMO" )
     linked = []
@@ -44,6 +54,7 @@ def main( ):
     parser.add_argument( "--sdk", type = Path, default = root / "SDL12RTG-shared", help = "Extracted SDL12-RTG shared r5 SDK" )
     parser.add_argument( "--cc", default = "m68k-amigaos-gcc" )
     parser.add_argument( "--edition", choices = ("demo",), default = "demo" )
+    parser.add_argument( "--renderer", choices = ("normal", "stats", "noz", "hybrid", "z16"), default = "normal" )
     args = parser.parse_args( )
     sdk = args.sdk.resolve( )
     if (sdk / "SDK").is_dir( ):
@@ -51,7 +62,7 @@ def main( ):
     for name in ("include/SDL/SDL.h", "lib/libSDL12RTG.a"):
         if not (sdk / name).is_file( ):
             parser.error( f"Missing {sdk / name}. Extract SDL12-RTG_lib.lha (shared r5) and pass --sdk SDL12RTG-shared" )
-    build( args.edition, args.cc, sdk )
+    build( args.edition, args.cc, sdk, args.renderer )
 
 if __name__ == "__main__":
     main( )

@@ -4,7 +4,7 @@ static int depth_check( int full )
     const int samples[] = { 0, 15, 23, 28, 47, 76, 80, 153, 173, 300, 341, 365 };
     int frames = full ? 3 * track_count : sizeof( samples ) / sizeof( samples[0] );
     unsigned char *normal = malloc( sizeof( pixels ) );
-    int *keys = malloc( sizeof( depth_buffer ) );
+    DepthSample *keys = malloc( sizeof( depth_buffer ) );
     if ( !normal || !keys )
     {
         free( normal );

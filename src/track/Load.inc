@@ -401,6 +401,7 @@ static void make_ground( int i, struct Basis b )
     const struct SectionData *s = &input_rows[i];
     const float *g = s->g;
     int attached = s->surface[8] == -2;
+    attached_land[i] = attached;
     if ( !attached )
     {
         b.y = -origin_height - 2600;

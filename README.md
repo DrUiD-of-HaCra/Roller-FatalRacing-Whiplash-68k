@@ -1,6 +1,6 @@
 # ROLLER for Amiga · Demo
 
-**[Download the Demo release](https://github.com/DrUiD-of-HaCra/Roller-FatalRacing-Whiplash-68k/releases/tag/demo-rc1-stereo-r6)** · Track 5 · 5, 8 or 16 cars · AmigaOS 3.x · 68060 with FPU · RTG
+**[Download the Demo release](https://github.com/DrUiD-of-HaCra/Roller-FatalRacing-Whiplash-68k/releases/tag/demo-rc1-zbuf)** · Track 5 · 5, 8 or 16 cars · AmigaOS 3.x · 68060 with FPU · RTG
 
 Extract the release ZIP or LhA on a PC. In the ROLLER-Demo folder run the following command with Python 3.10 or later to fetch and verify the original US Whiplash demo. You can also [import a local copy](#bring-your-own-game-data).
 
@@ -25,6 +25,39 @@ I’d started working on [SDL12-RTG](https://github.com/DrUiD-of-HaCra/SDL12-RTG
 I can follow a car over a jump and repeat the same race with the car textures switched off. I can also stop the recorded intro on a particular frame and compare the road, the cars and the skyline with the PC version.
 
 I want to keep the way the cars handle, the layout of the tracks and the look of the indexed artwork as close as I can to the original. My current goal is a playable **10–15 fps on a 100 MHz 68060** and **25–30 fps on a Vampire V4**. I still need to test both targets on real hardware.
+
+### New in RC1-zbuf
+
+Use **Z** for a quick comparison on the same road. Keep Z32 on for the most reliable overlap between surfaces. [Read the test notes](https://druid-of-hacra.github.io/devlog/roller-amiga-z-buffer/) for measurements from the separate Full test build, including the difference between the intro and a race start.
+
+### Repeatable intro benchmark
+
+In a local build from this source, run `Track5Cars maxbench` from the converted game directory. After five warm-up frames, the benchmark draws 180 camera views from INTRO6, starting at frame 5 and advancing by ten source frames per sample. It uses full-screen 320 Ă— 200 with all graphics options, 16 recorded drivers, stereo effects and title music when installed. Esc cancels the test. The result includes elapsed milliseconds, FPS and the music buffer count. A count of zero means the music was silent.
+
+Use `Track5Cars maxbench csv` for per-stage timings in a new profile file. Ignore the first five rows for comparisons. Compare FPS with CSV off and use the same music files and emulator settings for each build. This test measures rendering with the recorded driver positions. The race benchmark also runs physics and AI.
+
+The renderer caches sine and cosine pairs for the discrete 14-bit camera and replay angles as they occur. This costs 128 KiB of extra memory. Continuous vehicle physics retains its existing math.
+
+### Switching the Z-buffer
+
+In the normal build, press **Z** during the intro or a race to toggle between full Z32 and sorted drawing without depth testing. Press **Shift+Z** to switch to hybrid rendering. Press Shift+Z again to return to Z32. Pause the intro with Space and use the arrow keys to inspect adjacent frames. The selection lasts for the session.
+
+F1 shows the current mode. Switching starts a new FPS measurement window. F2 logs the mode in the final `zbuf` column. The depth buffer stays allocated even when disabled. Sorting can show hidden objects, particularly on bends and at crossings.
+
+Append `zbuf`, `noz` or `hybrid` as the last argument to choose a starting mode, for example `Track5Cars intro 250 noz` or `Track5Cars maxbench hybrid`. Benchmarks ignore renderer hotkeys. The optional builds below keep their fixed renderers.
+
+### Optional renderer builds
+
+Pass one of these switches to the normal build.py command. Each build has its own output directory under `build/demo`.
+
+- `--renderer stats` writes to `stats/`. Run `Track5Cars spancheck >spans.csv` in the installed game directory. This uses the portable pixel loop and repeats the maxbench camera sequence. Use the normal build for FPS measurements.
+- `--renderer z16` writes to `z16/`. This experimental build halves depth storage from 250 KiB to 125 KiB. It keeps full precision during interpolation but drops section priorities and reduces depth precision on writes. Overlapping surfaces may flicker or appear in the wrong order.
+- `--renderer hybrid` writes to `hybrid/`. This experimental build uses section order for terrain and the road center when the track specifies no additional view range. Other polygons still use the full 32-bit depth buffer. Objects behind the road may show through.
+- `--renderer noz` writes to `noz/`. Use the usual game or maxbench arguments. This experimental build removes the depth buffer and uses face culling and draw order. It draws detached terrain first, then places buildings, roadside panels, signs and barriers in section order from far to near. Intersections, slopes, buildings, cars and glass can be displayed in the wrong order. The normal build retains depth testing.
+
+The `depthcheck` test reverses the drawing order of road sections. Both `z16` and `hybrid` failed this check on track 5. Use the normal renderer for order-independent depth testing.
+
+The span CSV contains one row per sampled frame and layer. Samples count clipped polygon pixels before depth rejection. Rejected, transparent and written sum to samples. Repeated counts writes to pixels already written by another sample in this frame, including earlier layers. Perspective counts samples with perspective UVs. The eight length bins count horizontal spans after clipping. Background clears, particles, tire marks and UI overlays are excluded.
 
 ### Choosing a graphics mode
 
@@ -88,7 +121,7 @@ The VGA column is the closest match to the Amiga software renderer. I measured 5
 
 ## Current build
 
-RC1-stereo is a development preview. This release supports the US Whiplash demo on track 5.
+RC1-zbuf is a development preview. This release supports the US Whiplash demo on track 5.
 
 * The Amiga executable loads SDL12RTG.library at startup. The runtime is distributed separately.
 * The profiler opens its own timer.device handle for frame and audio timings.
@@ -122,7 +155,7 @@ Version LIBS:SDL12RTG.library FILE
 
 The r5 file reports `SDL12RTG.library 1.6`. Restart the Amiga if the old version is still resident. If you downloaded the full LHA, the runtime is in `SDL12RTG-shared/Libs/`. The PC importer leaves your Amiga system files untouched.
 
-If you already installed the corresponding static RC1-r5 edition, keep your data and replace only `Track5Cars` after installing the library. For a fresh install from a binary kit, open its folder on the PC and use `python build/demo/install.py` with the options under [Game data](#bring-your-own-game-data).
+If you already installed the previous Amiga demo, keep your data and replace only `Track5Cars` after installing the library. For a fresh install from a binary kit, open its folder on the PC and use `python build/demo/install.py` with the options under [Game data](#bring-your-own-game-data).
 
 ## Build on a PC
 
@@ -177,6 +210,8 @@ Track5Cars 5 fast
 | F7 / F8 | Change car / grid size |
 | F9 / F11 | Change view distance / toggle doubled scanlines |
 | G | Switch between SPRINT and FULL during a race |
+| Z / Shift+Z | Toggle depth testing / toggle hybrid rendering in the normal build |
+| Space / Left / Right in the intro | Pause or resume / previous frame / next frame |
 | T / C / B / O | Toggle road textures, cars, car textures or scenery |
 | F1 / F2 | Show timings / toggle CSV recording |
 | I / M | Return to the intro / toggle imported music |
