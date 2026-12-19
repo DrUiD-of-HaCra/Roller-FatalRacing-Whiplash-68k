@@ -52,7 +52,7 @@ static const char *z_label( void )
 }
 static const char *metric_names[METRICS] = {
     "input", "physics", "ai", "collision", "audio", "camera", "prep", "commands", "sort", "scene",
-    "sky", "road", "props", "cars", "walls", "tex", "flat", "copy", "hud", "present", "overlay"
+    "sky", "road", "terrain", "props", "cars", "walls", "tex", "flat", "copy", "hud", "present", "overlay"
 };
 static unsigned long running_sum[METRICS+2], view[METRICS+2];
 static unsigned long view_frames, view_polys, view_commands, sum_polys, sum_commands;
@@ -127,7 +127,7 @@ static void toggle_csv( void )
     {
         fprintf( recording, ",%s_us", metric_names[i] );
     }
-    fprintf( recording, ",intro_frame,roof_uv,scene_rows,zbuf\n" );
+    fprintf( recording, ",intro_frame,roof_uv,scene_rows,zbuf,road_sections,car_k,background_sections,car_lod,lod_k,clouds_off,mesh_k,terrain_rows,terrain_width,terrain_mode,land_uv_light,sprite_calls\n" );
     if ( fflush( recording ) || ferror( recording ) )
     {
         show_error = 1;
@@ -230,7 +230,10 @@ static void finish_frame( int section, int lap, int fullscreen )
         {
             fprintf( recording, ",%lu", micros( perf.ticks[i] ) );
         }
-        fprintf( recording, ",%d,%d,%d,%s\n", intro_number, roof_uv, half_rows ? 100 : 200, z_label( ) );
+        fprintf( recording, ",%d,%d,%d,%s,%d,%d,%d,%s,%d,%d,%d,%d,%d,%d,%d,%lu\n", intro_number, roof_uv, half_rows ? 100 : 200,
+                 z_label( ), limits.road, limits.cars, limits.scenery, model_label( ), limits.threshold, limits.hide_clouds,
+                 limits.model == MODEL_MESH || limits.model == MODEL_CHAIN ? mesh_threshold( ) : 0, terrain_rows, terrain_width,
+                 terrain_active, limits.light_uv, perf.sprite_calls );
         if ( now - flushed >= 1000 )
         {
             flushed = now;
@@ -284,7 +287,7 @@ static void draw_profile( SDL_Surface *screen )
     label( screen, 245, 3, buf );
     if ( show_profile )
     {
-        for ( int y = 12; y < 112; ++y )
+        for ( int y = 12; y < 135; ++y )
         {
             memset( (unsigned char *)screen->pixels + y*screen->pitch + 163, dark, 156 );
         }
@@ -294,10 +297,40 @@ static void draw_profile( SDL_Surface *screen )
         {
             unsigned long us = view[i == METRICS ? METRICS + 1 : i];
             snprintf( buf, sizeof( buf ), "%-9s %3lu.%02lu", i == METRICS ? "MIX" : metric_names[i], us/1000, us%1000/10 );
-            label( screen, i < 11 ? 167 : 243, 25 + (i%11)*7, buf );
+            label( screen, i < 12 ? 167 : 243, 25 + (i%12)*7, buf );
         }
-        label( screen, 167, 104, recording ? csv_path : "F2 CSV OFF" );
-        label( screen, 243, 104, z_label( ) );
+        label( screen, 167, 111, recording ? csv_path : "F2 CSV OFF" );
+        label( screen, 243, 111, z_label( ) );
+        snprintf( buf, sizeof( buf ), "ROAD %d CARS %dK BG %d CLOUDS %s", limits.road, limits.cars,
+                  limits.scenery, limits.hide_clouds ? "OFF" : "AUTO" );
+        label( screen, 167, 119, buf );
+        if ( limits.model == MODEL_FULL )
+        {
+            snprintf( buf, sizeof( buf ), "FULL  SPRITES OFF" );
+        }
+        else if ( limits.model == MODEL_SPRITE )
+        {
+            snprintf( buf, sizeof( buf ), "SPRITE %dK  CALLS %lu", limits.threshold, perf.sprite_calls );
+        }
+        else if ( limits.model == MODEL_CHAIN )
+        {
+            snprintf( buf, sizeof( buf ), "M25 %dK SPR %dK CALLS %lu", mesh_threshold( ), limits.threshold, perf.sprite_calls );
+        }
+        else
+        {
+            snprintf( buf, sizeof( buf ), "CAR LOD %s %dK  0 AUTO", model_label( ), limits.threshold );
+        }
+        label( screen, 167, 127, buf );
+        const char *uv = limits.light_uv ? "LITE" : "UV";
+        if ( terrain_active == LAND_ADAPT || terrain_active == LAND_FRONT )
+        {
+            snprintf( buf, sizeof( buf ), "%s %s", terrain_active == LAND_ADAPT ? "ADAPT" : "FRONT", uv );
+        }
+        else
+        {
+            snprintf( buf, sizeof( buf ), "%dX%d %s", terrain_width, terrain_rows, uv );
+        }
+        label( screen, 268, 127, buf );
     }
     if ( *notice && SDL_GetTicks( ) - notice_start < 2000 )
     {

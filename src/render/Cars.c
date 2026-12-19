@@ -145,10 +145,18 @@ static inline int outside( tPoint point )
     return (point.x<0) | ((point.x>=320)<<1) | ((point.y<0)<<2) | ((point.y>=winh)<<3);
 }
 
+struct SpriteTile
+{
+    uint8 *texture;
+    int x0, y0, x1, y1;
+};
+
 struct PreparedCar
 {
     float distance;
     int section, draw_at, model, airborne, near_body;
+    const struct SpriteTile *sprite;
+    int reduced;
     float near_vertices[88][3];
     float center[3], forward[3];
     int count;
@@ -214,6 +222,8 @@ static inline void rotation_pair( int angle, float *sine, float *cosine )
 }
 
 #include "Chase.inc"
+#include "Limits.inc"
+#include "ObjectStats.inc"
 
 static int wheel_frame[GRID_SIZE];
 static uint8 effects[11][4096];
@@ -325,6 +335,9 @@ void wheel_pose( int driver, float distance, float speed )
     wheel_frame[driver] = speed >= 10800 ? 4 : phase + (turns&1);
 }
 
+// Set the source tile orientation for model faces and cached sprites.
+static inline void reflect_uv( int flags );
+
 #include "Vehicles.inc"
 
 static uint8 building_atlas[12 * 16384];
@@ -339,11 +352,67 @@ struct StructureFace
 static int structure_start[MAX_SECTIONS + 1];
 static struct StructureFace structures[MAX_SECTIONS * 20];
 
+#include "Mask.inc"
+static const unsigned char *hints;
+static int check_box;
+
 #include "Visibility.inc"
+
+// Look up a possible hidden face, then prove it using the current Z buffer.
+static int hidden_box( const tPolyParams *face, const float *z )
+{
+    int x0 = 320, x1 = 0, y0 = 200, y1 = 0;
+    float nearest = z[0];
+    for ( int i = 0; i < face->uiNumVerts; ++i )
+    {
+        int x = face->vertices[i].x;
+        int y = face->vertices[i].y;
+        x0 = x < x0 ? x : x0;
+        x1 = x > x1 ? x : x1;
+        y0 = y < y0 ? y : y0;
+        y1 = y > y1 ? y : y1;
+        nearest = z[i] < nearest ? z[i] : nearest;
+    }
+    x0 = x0 < 0 ? 0 : x0;
+    y0 = y0 < 0 ? 0 : y0;
+    x1 = x1 > 320 ? 320 : x1;
+    y1 = y1 > 200 ? 200 : y1;
+    int area = (x1-x0) * (y1-y0);
+    if ( x1 <= x0 || y1 <= y0 || area > 64 )
+    {
+        return 0;
+    }
+    int upper = ordered_depth( depth_key( nearest ) );
+    for ( int y = y0; y < y1; ++y )
+    {
+        for ( int x = x0; x < x1; ++x )
+        {
+            if ( depth_buffer[y*320+x] <= upper )
+            {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+
+static int light_terrain;
 
 // Select a textured or flat surface for track geometry.
 static void track_face( tPolyParams *face, const float *z )
 {
+    // A collapsed triangle or quad cannot cover a span. Skip depth and UV setup.
+    const tPoint *v = face->vertices;
+    if ( (v[0].y == v[1].y && v[0].y == v[2].y && (face->uiNumVerts == 3 || v[0].y == v[3].y)) ||
+         (v[0].x == v[1].x && v[0].x == v[2].x && (face->uiNumVerts == 3 || v[0].x == v[3].x)) )
+    {
+        return;
+    }
+    if ( check_box && hidden_box( face, z ) )
+    {
+        return;
+    }
     int id = face->iSurfaceType;
     unsigned long raster = begin_stage( );
     if ( (textures && id < 512) || id >= EXPLICIT_MAP )
@@ -364,6 +433,11 @@ static void track_face( tPolyParams *face, const float *z )
                 }
             }
             perspective_uv = near_z < 12000 && far_z > near_z * 1.12f ? 2 : 0;
+            // Keep the full correction near the camera and on steep depth gradients.
+            if ( light_terrain && perspective_uv && near_z >= 6000 && far_z < near_z * 1.5f )
+            {
+                perspective_uv = near_z >= 8000 ? 0 : 1;
+            }
         }
         else if ( previous < 0 )
         {
@@ -533,6 +607,7 @@ static void draw_clouds( void )
         if ( v == 4 )
         {
             unsigned long raster = begin_stage( );
+            OBJECT_STATS( CLOUD_OBJ, i, 0 );
             POLYTEX( cloud_atlas, pixels, &face, 18, 0 );
             ++perf.textured;
             end_stage( TEX, raster );
@@ -660,6 +735,7 @@ static void draw_billboard( int s, const float *right, const float *forward )
         vertices[j][2] = item->center[2] + a * right[2] + b * forward[2];
         points[j] = vertices[j];
     }
+    OBJECT_STATS( SIGN_OBJ, s, view_depth( item->center ) );
     draw_track_quad( points, EXPLICIT_MAP + 17 * 257 + item->tile, item->flags );
 }
 
@@ -699,6 +775,14 @@ static void project_edge( struct Projection *edge, const float points[][3], int 
 static void prepare_strip( struct Strip *strip, int s, int next, int ground )
 {
     int count = ground ? 6 : 4;
+    // When walking towards the horizon the previous far edge becomes the near edge.
+    if ( strip->next >= 0 && section_index( strip->next + 1 ) == s )
+    {
+        project_edge( strip->edge[strip->row], ground ? terrain[next] : road[next], count );
+        strip->row ^= 1;
+        strip->next = s;
+        return;
+    }
     if ( strip->next != next )
     {
         project_edge( strip->edge[strip->row], ground ? terrain[next] : road[next], count );
@@ -781,6 +865,7 @@ const unsigned char *drive_frame( float position, float lane, float motion, int 
     if ( close_view == 3 && (detail&1) )
     {
         unsigned long body = begin_stage( );
+        OBJECT_STATS( CAR_OBJ, 0, 0 );
         draw_camera_car( 0, &cockpit );
         end_stage( CARS, body );
     }

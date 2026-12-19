@@ -1,6 +1,6 @@
 # ROLLER for Amiga · Demo
 
-**[Download the Demo release](https://github.com/DrUiD-of-HaCra/Roller-FatalRacing-Whiplash-68k/releases/tag/demo-rc1-zbuf)** · Track 5 · 5, 8 or 16 cars · AmigaOS 3.x · 68060 with FPU · RTG
+**[Download the Demo release](https://github.com/DrUiD-of-HaCra/Roller-FatalRacing-Whiplash-68k/releases/tag/demo-rc1-guard12)** · Track 5 · 5, 8 or 16 cars · AmigaOS 3.x · 68060 with FPU · RTG
 
 Extract the release ZIP or LhA on a PC. In the ROLLER-Demo folder run the following command with Python 3.10 or later to fetch and verify the original US Whiplash demo. You can also [import a local copy](#bring-your-own-game-data).
 
@@ -26,7 +26,20 @@ I can follow a car over a jump and repeat the same race with the car textures sw
 
 I want to keep the way the cars handle, the layout of the tracks and the look of the indexed artwork as close as I can to the original. My current goal is a playable **10–15 fps on a 100 MHz 68060** and **25–30 fps on a Vampire V4**. I still need to test both targets on real hardware.
 
-### New in RC1-zbuf
+### RC1-Guard12
+
+Run **Execute Start** for the full view of track 5 with Z32 depth testing. Nearby cars use polygon models. At 12K game units the renderer switches to sprites drawn from the models at runtime. The change can be visible as cars approach. FRONT draws terrain from near to far. A table of visibility hints for this circuit selects small faces for an extra depth check. The renderer only skips a face after checking the current depth buffer.
+
+**Upgrading from RC1-zbuf?** Copy both `Track5Cars` and `Start` from `build/demo` into your installed demo. Back up any custom Start script first. You can also launch the preset manually after setting the stack.
+
+~~~text
+Stack 2097152
+Track5Cars full lod=sprite far=12 terrain=front
+~~~
+
+For polygon cars at every distance, use `Track5Cars full lod=full terrain=front`. During a race, keys **1–3** adjust road, car and scenery distances. **4** cycles distant car models, **5** changes the threshold, **6** toggles clouds, **7** changes terrain rendering and **8** switches terrain texture mapping. F1 shows timings. Earlier performance tables below refer to previous builds.
+
+### Depth testing introduced in RC1-zbuf
 
 Use **Z** for a quick comparison on the same road. Keep Z32 on for the most reliable overlap between surfaces. [Read the test notes](https://druid-of-hacra.github.io/devlog/roller-amiga-z-buffer/) for measurements from the separate Full test build, including the difference between the intro and a race start.
 
@@ -42,7 +55,7 @@ The renderer caches sine and cosine pairs for the discrete 14-bit camera and rep
 
 In the normal build, press **Z** during the intro or a race to toggle between full Z32 and sorted drawing without depth testing. Press **Shift+Z** to switch to hybrid rendering. Press Shift+Z again to return to Z32. Pause the intro with Space and use the arrow keys to inspect adjacent frames. The selection lasts for the session.
 
-F1 shows the current mode. Switching starts a new FPS measurement window. F2 logs the mode in the final `zbuf` column. The depth buffer stays allocated even when disabled. Sorting can show hidden objects, particularly on bends and at crossings.
+F1 shows the current mode. Switching starts a new FPS measurement window. F2 logs the mode in the `zbuf` column alongside car LOD, terrain mode and sprite counts. The depth buffer stays allocated even when disabled. Sorting can show hidden objects, particularly on bends and at crossings.
 
 Append `zbuf`, `noz` or `hybrid` as the last argument to choose a starting mode, for example `Track5Cars intro 250 noz` or `Track5Cars maxbench hybrid`. Benchmarks ignore renderer hotkeys. The optional builds below keep their fixed renderers.
 
@@ -121,7 +134,7 @@ The VGA column is the closest match to the Amiga software renderer. I measured 5
 
 ## Current build
 
-RC1-zbuf is a development preview. This release supports the US Whiplash demo on track 5.
+RC1-Guard12 is a development preview. This release supports the US Whiplash demo on track 5.
 
 * The Amiga executable loads SDL12RTG.library at startup. The runtime is distributed separately.
 * The profiler opens its own timer.device handle for frame and audio timings.
@@ -155,7 +168,7 @@ Version LIBS:SDL12RTG.library FILE
 
 The r5 file reports `SDL12RTG.library 1.6`. Restart the Amiga if the old version is still resident. If you downloaded the full LHA, the runtime is in `SDL12RTG-shared/Libs/`. The PC importer leaves your Amiga system files untouched.
 
-If you already installed the previous Amiga demo, keep your data and replace only `Track5Cars` after installing the library. For a fresh install from a binary kit, open its folder on the PC and use `python build/demo/install.py` with the options under [Game data](#bring-your-own-game-data).
+If you already installed the previous Amiga demo, keep your data and replace `Track5Cars` and `Start` after installing the library. For a fresh install from a binary kit, open its folder on the PC and use `python build/demo/install.py` with the options under [Game data](#bring-your-own-game-data).
 
 ## Build on a PC
 
@@ -189,7 +202,7 @@ For optional music, build `tools/Music.cpp` on the host with [libADLMIDI](https:
 
 The mixer interpolates 11,025 Hz effects and pans impacts towards the side of contact. The engine stays centred. Select a stereo mode on AHI unit 0.
 
-When upgrading, replace `Track5Cars` in the matching edition. Existing unsigned mono `.pcm` songs still work. For 22,050 Hz music, import with `--music` into a fresh directory and copy the resulting `.s8s` files to your game folder. The player prefers these interleaved signed 8-bit left/right files. They use 44,100 bytes per second and the player loads a complete song into RAM. The importer preserves both channels.
+When upgrading, replace `Track5Cars` and `Start` in the matching edition. Existing unsigned mono `.pcm` songs still work. For 22,050 Hz music, import with `--music` into a fresh directory and copy the resulting `.s8s` files to your game folder. The player prefers these interleaved signed 8-bit left/right files. They use 44,100 bytes per second and the player loads a complete song into RAM. The importer preserves both channels.
 
 ## Run on the Amiga
 

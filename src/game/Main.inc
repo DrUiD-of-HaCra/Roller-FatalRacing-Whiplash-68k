@@ -8,18 +8,30 @@ int main( int argc, const char **argv, const char **envp )
     {
         return 20;
     }
-#ifdef SWITCHABLE_Z
-    // Strip the optional renderer argument before processing the game command.
-    if ( argc > 1 )
+    // Renderer switches follow the normal game or benchmark arguments.
+    while ( argc > 1 )
     {
         const char *mode = argv[argc-1];
+#ifdef SWITCHABLE_Z
         if ( !strcmp( mode, "zbuf" ) || !strcmp( mode, "noz" ) || !strcmp( mode, "hybrid" ) )
         {
             z_mode = !strcmp( mode, "noz" ) ? Z_OFF : (!strcmp( mode, "hybrid" ) ? Z_HYBRID : Z_FULL);
             --argc;
+            continue;
         }
-    }
 #endif
+        int result = parse_limit( mode );
+        if ( result < 0 )
+        {
+            printf( "Invalid rendering option %s\n", mode );
+            return 20;
+        }
+        if ( !result )
+        {
+            break;
+        }
+        --argc;
+    }
     if ( argc > 1 && (!strcmp( argv[argc-1], "full" ) || !strcmp( argv[argc-1], "fast" )) &&
          (argc == 2 || (argv[1][0] >= '0' && argv[1][0] <= '9') ||
           !strcmp( argv[1], "speedcheck" ) || !strcmp( argv[1], "racebench" )) )
@@ -104,9 +116,31 @@ int main( int argc, const char **argv, const char **envp )
     }
     setmapsel( cloud_atlas, 18, 0, 5 );
 #ifdef SPAN_STATS
+    if ( argc == 3 && !strcmp( argv[2], "faces" ) &&
+         (!strcmp( argv[1], "scenecheck" ) || !strcmp( argv[1], "gridcheck" )) )
+    {
+        if ( limits.model != MODEL_FULL || (limits.terrain_mode != LAND_AUTO && limits.terrain_mode != LAND_FRONT) )
+        {
+            puts( "Face logs require full models and full-resolution terrain." );
+            return 20;
+        }
+        face_log = 1;
+        --argc;
+    }
     if ( argc == 2 && !strcmp( argv[1], "spancheck" ) )
     {
-        return check_spans( );
+        return check_spans( 0 );
+    }
+    if ( argc == 2 && !strcmp( argv[1], "scenecheck" ) )
+    {
+        return check_spans( 1 );
+    }
+    if ( argc == 2 && !strcmp( argv[1], "gridcheck" ) )
+    {
+        object_grid = 1;
+        start_full = 1;
+        numcars = GRID_SIZE;
+        return drive_display( 8, 63, 1 );
     }
 #endif
     if ( argc > 1 && !strcmp( argv[1], "maxbench" ) )
@@ -127,6 +161,7 @@ int main( int argc, const char **argv, const char **envp )
             return 20;
         }
         int options = 63;
+        int mode = intro ? 7 : 8;
         for ( int i = 2; i < argc; ++i )
         {
             if ( !strcmp( argv[i], "sprint" ) )
@@ -150,12 +185,16 @@ int main( int argc, const char **argv, const char **envp )
             {
                 bench_music = 1;
             }
+            else if ( !intro && !strcmp( argv[i], "csv" ) )
+            {
+                mode = RACE_BENCH_CSV;
+            }
             else
             {
                 return 20;
             }
         }
-        return drive_display( intro ? 7 : 8, options, 1 );
+        return drive_display( mode, options, 1 );
     }
     if ( argc == 1 || !strcmp( argv[1], "intro" ) || !strcmp( argv[1], "introsmoke" ) || !strcmp( argv[1], "introbench" ) )
     {

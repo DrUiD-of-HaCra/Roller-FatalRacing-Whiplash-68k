@@ -139,7 +139,7 @@ def convert( files, out, helper ):
     if helper:
         music( files, out, helper )
     shutil.copyfile( base / "Track5Cars", out / "Track5Cars" )
-    (out / "Start").write_bytes( b"Stack 2097152\nTrack5Cars\n" )
+    (out / "Start").write_bytes( b"Stack 2097152\nTrack5Cars full lod=sprite far=12 terrain=front\n" )
     (out / "SDL-README.txt").write_text(
         "Install SDL12RTG.library 1.6 in LIBS: before playing.\n"
         "https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/tag/1.2.14-shared-r5\n"

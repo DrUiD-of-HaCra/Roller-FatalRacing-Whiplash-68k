@@ -8,7 +8,7 @@ enum { Z_FULL, Z_OFF, Z_HYBRID };
 enum { z_mode = Z_OFF };
 #elif defined( HYBRID_Z )
 enum { z_mode = Z_HYBRID };
-#elif defined( DEPTH16 ) || defined( SPAN_STATS ) || defined( MAKE_VISIBILITY )
+#elif defined( DEPTH16 ) || defined( MAKE_VISIBILITY )
 enum { z_mode = Z_FULL };
 #else
 #define SWITCHABLE_Z

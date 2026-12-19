@@ -111,7 +111,8 @@ const unsigned char *intro_frame( int frame, int options, int *section )
     }
     unsigned long cam = begin_stage( );
     playing_intro = 1;
-    visibility = z_mode == Z_FULL && masks_ready && options == 63 && roof_uv &&
+    visibility = z_mode == Z_FULL && !limits.road && !limits.scenery && !limits.cars &&
+                 !limits.hide_clouds && !limits.light_uv && limits.terrain_mode == LAND_AUTO && limits.model == MODEL_FULL && masks_ready && options == 63 && roof_uv &&
                  track_count == SECTION5 && structure_start[track_count] == 392 ? mask_bits : NULL;
 #ifndef MAKE_VISIBILITY
     if ( visibility )
@@ -196,14 +197,21 @@ const unsigned char *intro_frame( int frame, int options, int *section )
 #ifdef SPAN_STATS
 
 // Profile the same warm-up and camera history as maxbench without timing the counters.
-static int check_spans( void )
+static int check_spans( int detailed )
 {
     const char *names[] = { "sky", "terrain", "road", "props", "walls", "cars" };
-    puts( "frame,layer,samples,rejected,transparent,written,repeated,perspective,len1,len2,len3_4,len5_8,len9_16,len17_32,len33_64,len65_320" );
+    if ( !detailed )
+    {
+        puts( "frame,layer,samples,rejected,transparent,written,repeated,perspective,len1,len2,len3_4,len5_8,len9_16,len17_32,len33_64,len65_320" );
+    }
     for ( int i = -BENCH_WARM; i < BENCH_SAMPLES; ++i )
     {
         int frame = bench_frame( i + BENCH_WARM, BENCH_STRIDE );
         int section;
+        if ( detailed )
+        {
+            start_objects( );
+        }
         memset( span_stats, 0, sizeof( span_stats ) );
         memset( span_written, 0, sizeof( span_written ) );
         if ( !intro_frame( frame, 63, &section ) )
@@ -212,6 +220,11 @@ static int check_spans( void )
         }
         if ( i < 0 )
         {
+            continue;
+        }
+        if ( detailed )
+        {
+            finish_objects( frame );
             continue;
         }
         for ( int j = 0; j < SPAN_GROUPS; ++j )
@@ -227,7 +240,7 @@ static int check_spans( void )
             putchar( '\n' );
         }
     }
-    return ferror( stdout ) ? 20 : 0;
+    return face_overflow || ferror( stdout ) ? 20 : 0;
 }
 #endif
 

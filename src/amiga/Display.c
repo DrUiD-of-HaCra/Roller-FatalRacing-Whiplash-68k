@@ -169,7 +169,11 @@ int drive_display( int replay, int preset, int audio )
         load_settings( );
     }
     int max_test = replay == MAX_BENCH || replay == MAX_BENCH_CSV;
-    int log_test = replay == MAX_BENCH_CSV;
+    int log_test = replay == MAX_BENCH_CSV || replay == RACE_BENCH_CSV;
+    if ( replay == RACE_BENCH_CSV )
+    {
+        replay = 8;
+    }
     if ( max_test )
     {
         replay = 7;
@@ -195,6 +199,9 @@ int drive_display( int replay, int preset, int audio )
         replay = 9;
     }
     int intro_test = replay == 5;
+    int initial_terrain = limits.terrain_mode;
+    int initial_model = limits.model;
+    int initial_threshold = limits.threshold;
     int intro_bench = replay == 6;
     int paused = replay == 4 && preset > 0;
     intro_number = replay >= 4 && replay < 9 ? (paused ? preset : 1) : 0;
@@ -267,6 +274,39 @@ int drive_display( int replay, int preset, int audio )
                 test_key( SDLK_z, KMOD_LSHIFT );
             }
 #endif
+            if ( sample == 1 || sample == 6 )
+            {
+                // Test the same row, column and adaptive modes from either starting order.
+                if ( initial_terrain == LAND_FRONT )
+                {
+                    test_key( SDLK_7, KMOD_NONE );
+                }
+                for ( int key = SDLK_1; key <= SDLK_8; ++key )
+                {
+                    test_key( (SDLKey)( key ), KMOD_NONE );
+                }
+            }
+            if ( sample == 2 || sample == 7 )
+            {
+                test_key( SDLK_7, KMOD_NONE );
+                test_key( SDLK_4, KMOD_NONE );
+            }
+            if ( sample == 3 || sample == 7 )
+            {
+                test_key( SDLK_4, KMOD_NONE );
+                test_key( SDLK_7, KMOD_NONE );
+            }
+            if ( sample == 4 || sample == 8 )
+            {
+                const int presses[] = { 3, 4, 3, 2, 6, 1, initial_terrain == LAND_FRONT ? 1 : 2, 1 };
+                for ( int key = 0; key < 8; ++key )
+                {
+                    for ( int i = 0; i < presses[key]; ++i )
+                    {
+                        test_key( (SDLKey)( SDLK_1 + key ), KMOD_NONE );
+                    }
+                }
+            }
             switch ( sample )
             {
                 case 1:
@@ -384,7 +424,12 @@ int drive_display( int replay, int preset, int audio )
         SDL_Event event;
         while ( SDL_PollEvent( &event ) )
         {
-            if ( max_test )
+            if ( intro_test && event.type == SDL_KEYDOWN && event.key.which != TEST_KEYBOARD &&
+                 event.key.keysym.sym != SDLK_ESCAPE )
+            {
+                continue;
+            }
+            if ( max_test || log_test )
             {
                 if ( event.type == SDL_QUIT || (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) )
                 {
@@ -459,6 +504,21 @@ int drive_display( int replay, int preset, int audio )
             }
             switch ( event.key.keysym.sym )
             {
+                case SDLK_1:
+                case SDLK_2:
+                case SDLK_3:
+                case SDLK_4:
+                case SDLK_5:
+                case SDLK_6:
+                case SDLK_7:
+                case SDLK_8:
+                    if ( !speed_test && !intro_bench && !replay )
+                    {
+                        message( cycle_limit( pressed - SDLK_0 ) );
+                        reset_window( );
+                        frame_interval = 0;
+                    }
+                    break;
                 case SDLK_m:
                     music_enabled ^= 1;
                     message( music_enabled ? "MUSIC ON" : "MUSIC OFF" );
@@ -869,7 +929,19 @@ int drive_display( int replay, int preset, int audio )
             race_grid( race.positions, race.lanes, options >> 3 );
             position = course_position( lap_distance( race.distance ) );
             chase_interval( menu.open ? 0 : dt );
+#ifdef SPAN_STATS
+            if ( object_grid && sample >= WARM )
+            {
+                start_objects( );
+            }
+#endif
             frame = drive_frame( position, race.lane, 0, options & 3, (options >> 2) & 1 );
+#ifdef SPAN_STATS
+            if ( object_grid && sample >= WARM )
+            {
+                finish_objects( sample );
+            }
+#endif
         }
         if ( sound )
         {
@@ -974,6 +1046,10 @@ int drive_display( int replay, int preset, int audio )
         if ( intro_test )
         {
 #ifdef SWITCHABLE_Z
+            if ( sample == 0 || sample == 4 || sample == 8 )
+            {
+                failed |= terrain_active != initial_terrain;
+            }
             if ( sample >= 1 && sample <= 8 )
             {
                 static const int expected[] = { Z_OFF, Z_FULL, Z_HYBRID, Z_FULL, Z_FULL, Z_OFF, Z_HYBRID, Z_FULL };
@@ -981,6 +1057,20 @@ int drive_display( int replay, int preset, int audio )
                 puts( z_label( ) );
             }
 #endif
+            if ( sample >= 1 && sample <= 8 )
+            {
+                int limited = sample <= 3 || sample == 6 || sample == 7;
+                // Check the key sequence from both the stock and Guard12 presets.
+                int steps = sample == 1 || sample == 6 ? 1 : (sample == 2 ? 2 : 3);
+                int model = (initial_model+steps) % MODEL_MODES;
+                int threshold = initial_threshold == 12 ? 10 : 12;
+                failed |= limits.road != (limited ? 24 : 0) || limits.scenery != (limited ? 24 : 0);
+                failed |= limits.cars != (limited ? 32 : 0) || limits.threshold != (limited ? threshold : initial_threshold);
+                failed |= limits.model != (limited ? model : initial_model) || limits.hide_clouds != limited;
+                int terrain_mode = sample == 1 || sample == 6 ? LAND_ROWS : (sample == 2 ? LAND_COLUMNS : LAND_ADAPT);
+                failed |= limits.light_uv != limited;
+                failed |= limits.terrain_mode != (limited ? terrain_mode : initial_terrain);
+            }
             if ( sample == 23 || sample == 25 )
             {
                 failed |= SDL_SaveBMP( screen, sample == 23 ? "cup.bmp" : "points.bmp" ) != 0;
@@ -1045,8 +1135,8 @@ int drive_display( int replay, int preset, int audio )
             printf( "sample=%d intro=%d paused=%d section=%d\n", sample, intro_number, paused, (int)( position ) );
             fflush( stdout );
         }
-        if ( max_test && (options != 63 || half_rows || short_view || !roof_uv || !intro_number ||
-                          !(screen->flags&SDL_FULLSCREEN) || (log_test && (!recording || show_error))) )
+        if ( (max_test && (options != 63 || half_rows || short_view || !roof_uv || !intro_number ||
+                           !(screen->flags&SDL_FULLSCREEN))) || (log_test && (!recording || show_error)) )
         {
             failed = 1;
         }
@@ -1085,6 +1175,14 @@ int drive_display( int replay, int preset, int audio )
             SDL_Delay( 1 );
         }
     }
+#ifdef SPAN_STATS
+    if ( object_grid )
+    {
+        failed |= sample != WARM + samples || face_overflow || ferror( stdout );
+        speed_test = 0;
+        replay = 0;
+    }
+#endif
     if ( speed_test )
     {
 #ifdef TOUR_BENCH

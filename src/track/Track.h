@@ -49,7 +49,40 @@ static inline int split_road( int section )
 // Run the TRACK5 flight regression without SDL.
 int jump_check( void );
 
+// Zero keeps the authored range. Car distances are in thousands of world units.
+enum { MODEL_FULL, MODEL_SIMPLE, MODEL_SPRITE, MODEL_CHAIN, MODEL_MESH, MODEL_MODES };
+enum { LAND_AUTO, LAND_ROWS, LAND_COLUMNS, LAND_ADAPT, LAND_FRONT, LAND_MODES };
+struct RenderLimits
+{
+    int road, cars, scenery, model, threshold, hide_clouds, terrain_mode, light_uv;
+};
+
+extern struct RenderLimits limits;
+extern int terrain_rows, terrain_width, terrain_active;
+
+// Cycle one display option and return its short on-screen label.
+const char *cycle_limit( int index );
+
+// Describe the selected car representation.
+const char *model_label( void );
+
+// Return the start of the intermediate mesh band in thousands of camera units.
+static inline int mesh_threshold( void )
+{
+    return limits.model == MODEL_CHAIN ? limits.threshold * 2 / 3 : limits.threshold;
+}
+
 extern int roof_uv, short_view, tour_check, bench_music;
+
+#ifdef SPAN_STATS
+extern int object_grid, face_overflow;
+
+// Reset the per-object counters before a measured frame.
+void start_objects( void );
+
+// Write one measured frame to the object histogram log.
+void finish_objects( int frame );
+#endif
 
 // Check steering, joins and airborne motion on TRACK5.
 int check_motion( void );
@@ -78,7 +111,7 @@ const unsigned char *intro_frame( int frame, int options, int *section );
 // Read the engine speed of the driver followed by the intro.
 float intro_rpm( int frame );
 
-enum { INTRO_LAST = 1799, MAX_BENCH = 10, MAX_BENCH_CSV = 11 };
+enum { INTRO_LAST = 1799, MAX_BENCH = 10, MAX_BENCH_CSV = 11, RACE_BENCH_CSV = 12 };
 enum { BENCH_WARM = 5, BENCH_STRIDE = 10, BENCH_SAMPLES = (INTRO_LAST+1) / BENCH_STRIDE };
 
 // Reproduce the same camera history in the timing and pixel-counting builds.

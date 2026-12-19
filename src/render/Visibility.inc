@@ -126,6 +126,7 @@ static inline int visible_face( int id )
 #ifdef MAKE_VISIBILITY
     object_id = id;
 #endif
+    check_box = hints && !(hints[id>>3] & (1<<(id&7)));
     if ( !visibility )
     {
         return 1;

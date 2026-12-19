@@ -4,13 +4,13 @@
 enum Metric
 {
     INPUT, PHYSICS, AI, COLLISION, ENGINE, CAMERA, PREP, COMMANDS, SORT, SCENE,
-    SKY, ROAD, PROPS, CARS, WALLS, TEX, FLAT, COPY, HUD, PRESENT, OVERLAY, METRICS
+    SKY, ROAD, TERRAIN, PROPS, CARS, WALLS, TEX, FLAT, COPY, HUD, PRESENT, OVERLAY, METRICS
 };
 
 struct FrameStats
 {
     unsigned long ticks[METRICS];
-    unsigned long textured, flat, commands, steps;
+    unsigned long textured, flat, commands, steps, sprite_calls;
 };
 
 extern struct FrameStats perf;

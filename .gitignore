@@ -77,3 +77,7 @@
 !/tools/install.py
 !/tools/Music.cpp
 !/tools/unpack.py
+!/src/render/CarSprites.inc
+!/src/render/Limits.inc
+!/src/render/Mask.inc
+!/src/render/ObjectStats.inc

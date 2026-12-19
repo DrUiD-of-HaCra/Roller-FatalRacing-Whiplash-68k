@@ -13,19 +13,32 @@ void depth_conflict( int pixel );
 
 #ifdef SPAN_STATS
 enum SpanGroup { SKY_SPANS, TERRAIN_SPANS, ROAD_SPANS, PROP_SPANS, WALL_SPANS, CAR_SPANS, SPAN_GROUPS };
+enum ObjectKind { CLOUD_OBJ, LAND_OBJ, ROAD_OBJ, BUILDING_OBJ, SIGN_OBJ, WALL_OBJ, CAR_OBJ, SHADOW_OBJ, OBJECT_KINDS };
 
 struct SpanStats
 {
     unsigned samples, rejected, transparent, written, repeated, perspective;
     unsigned lengths[8];
+    unsigned tested, z_written, polygons, covered, final, copied, early;
+    int x0, x1, y0, y1, distance;
 };
 
 extern struct SpanStats span_stats[SPAN_GROUPS];
-extern unsigned char span_written[320 * 200];
-extern int span_group;
+extern unsigned short span_written[320 * 200], span_owner[320 * 200];
+extern int span_group, current_id;
+extern struct SpanStats *current_stats;
+
+// Select a section, a model or a shadow as the owner of the next spans.
+void select_object( int kind, int id, int distance );
+
+// Assign a separate statistics slot to each polygon in a face capture.
+void select_polygon( int negative );
+
 #define SPAN_GROUP( group ) (span_group = group)
+#define OBJECT_STATS( kind, id, distance ) select_object( kind, id, distance )
 #else
 #define SPAN_GROUP( group ) ((void)0)
+#define OBJECT_STATS( kind, id, distance ) ((void)0)
 #endif
 
 struct Rows
@@ -35,8 +48,18 @@ struct Rows
 
 extern struct Rows bounds;
 extern int depth_priority, half_rows;
-extern int perspective_uv;
+extern int perspective_uv, early_span;
 extern unsigned tile_mask;
+
+#ifndef NO_ZBUFFER
+enum { PAIR_EQUAL = 1, PAIR_MIXED };
+struct LandLine
+{
+    int start, stop;
+};
+extern struct LandLine land_lines[100];
+extern int land_pairs, land_columns;
+#endif
 
 #ifdef DEPTH16
 typedef unsigned short DepthSample;

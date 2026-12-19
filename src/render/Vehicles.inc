@@ -12,6 +12,80 @@ static unsigned car_surface( const tCarDesign *model, int driver, unsigned surfa
     return animation->framesAy[frame < animation->uiCount ? frame : 0];
 }
 
+#include "CarSprites.inc"
+
+// Use the complete shell head-on. Exchange the hidden side for two wheels in side views.
+static const tCarDesign *reduced_car( int id, const float *center, const float *left, float distance )
+{
+    enum { POINTS = 14, PANELS = 13 };
+    static tCarDesign meshes[MODELS][3];
+    static tVec3 points[MODELS][3][POINTS + 8];
+    static tPolygon panels[MODELS][3][PANELS];
+    float lateral = 0;
+    for ( int k = 0; k < 3; ++k )
+    {
+        lateral += (eye[k]-center[k]) * left[k];
+    }
+    int side = fabsf( lateral ) < distance * 0.30f ? 0 : (lateral > 0 ? 1 : 2);
+    tCarDesign *mesh = &meshes[id][side];
+    if ( mesh->pCoords )
+    {
+        return mesh;
+    }
+
+    // Follow the left silhouette from the rear bumper to the nose, then the right.
+    static const uint8 source[POINTS] = { 78, 79, 76, 0, 1, 8, 10, 80, 81, 77, 19, 20, 27, 29 };
+    // Two side triangles repeat their last corner for the four-point rasterizer.
+    static const uint8 corners[PANELS][4] =
+    {
+        { 8, 1, 0, 7 }, { 9, 2, 1, 8 }, { 10, 3, 2, 9 }, { 11, 4, 3, 10 },
+        { 4, 11, 12, 5 }, { 5, 12, 13, 6 }, { 6, 13, 7, 0 },
+        { 3, 4, 5, 2 }, { 2, 5, 1, 1 }, { 1, 5, 6, 0 },
+        { 11, 10, 9, 12 }, { 12, 9, 8, 8 }, { 12, 8, 7, 13 }
+    };
+    const tCarDesign *original = &CarDesigns[id];
+    int short_body = original->byNumPols == 47;
+    int tail = short_body ? 41 : 42;
+    int window = short_body ? (original->carType == CAR_MILLION ? 46 : 44) : 45;
+    int roof = short_body ? (original->carType == CAR_MILLION ? 44 : 45) : 47;
+    int material[PANELS] = { tail + 1, tail, window, roof, 0, 5, short_body ? 23 : 24, 2, 6, 7, 11, 13, 14 };
+    *mesh = *original;
+    mesh->pCoords = points[id][side];
+    mesh->pPols = panels[id][side];
+    mesh->byNumCoords = POINTS;
+    mesh->byNumPols = 0;
+    for ( int i = 0; i < POINTS; ++i )
+    {
+        mesh->pCoords[i] = original->pCoords[source[i]];
+    }
+    for ( int i = 0; i < PANELS; ++i )
+    {
+        if ( (side == 1 && i >= 10) || (side == 2 && i >= 7 && i < 10) )
+        {
+            continue;
+        }
+        tPolygon *panel = &mesh->pPols[mesh->byNumPols++];
+        memcpy( panel->verts, corners[i], sizeof( panel->verts ) );
+        panel->uiTex = original->pPols[material[i]].uiTex;
+    }
+    if ( side )
+    {
+        int wheel = (short_body ? 24 : 25) + (side-1) * 2;
+        for ( int i = wheel; i < wheel + 2; ++i )
+        {
+            const tPolygon *tire = &original->pPols[i];
+            tPolygon *panel = &mesh->pPols[mesh->byNumPols++];
+            panel->uiTex = tire->uiTex;
+            for ( int j = 0; j < 4; ++j )
+            {
+                panel->verts[j] = mesh->byNumCoords;
+                mesh->pCoords[mesh->byNumCoords++] = original->pCoords[tire->verts[j]];
+            }
+        }
+    }
+    return mesh;
+}
+
 // Supply the airborne body transform without lifting the road or shadow.
 void flight_pose( int index, int airborne, float height, float pitch, float roll, float heading )
 {
@@ -163,6 +237,13 @@ static void prepare_car( struct PreparedCar *car, float progress, float lane )
     car->count = 0;
     car->distance = view_depth( center );
     car->near_body = 0;
+    car->sprite = NULL;
+    car->reduced = 0;
+    int rival = driver != (playing_intro ? 6 : 0);
+    if ( rival && limits.cars && car->distance > limits.cars * 1000 )
+    {
+        return;
+    }
     if ( section_index( s - first_section ) >= last_section - first_section || car->distance < -900 )
     {
         return;
@@ -256,6 +337,18 @@ static void prepare_car( struct PreparedCar *car, float progress, float lane )
     }
     memcpy( car->center, center, sizeof( center ) );
     memcpy( car->forward, pose->basis[0], sizeof( car->forward ) );
+    int distant = rival && limits.model && car->distance >= limits.threshold * 1000;
+    if ( distant && (limits.model == MODEL_SPRITE || limits.model == MODEL_CHAIN) &&
+         (detail&2) && sprite_car( car, pose, driver ) )
+    {
+        return;
+    }
+    if ( rival && !car->airborne && (limits.model == MODEL_CHAIN || limits.model == MODEL_MESH) &&
+         car->distance >= mesh_threshold( ) * 1000 )
+    {
+        model = reduced_car( model_id, center, pose->basis[1], car->distance );
+        car->reduced = model->byNumPols;
+    }
     tPoint screen[88];
     float depth[88];
     for ( int i = 0; i < model->byNumCoords; ++i )
@@ -296,6 +389,24 @@ static void prepare_car( struct PreparedCar *car, float progress, float lane )
             const tPoint *d = screen + polygon->verts[3];
             if ( (a->y == b->y && a->y == c->y && a->y == d->y) ||
                  (a->x == b->x && a->x == c->x && a->x == d->x) )
+            {
+                continue;
+            }
+        }
+        if ( distant && limits.model == MODEL_SIMPLE && car->count )
+        {
+            // Drop minor faces only when their projected extent is at most two pixels.
+            tPoint a = screen[polygon->verts[0]];
+            int corner = 1;
+            for ( ; corner < 4; ++corner )
+            {
+                tPoint b = screen[polygon->verts[corner]];
+                if ( abs( b.x - a.x ) > 1 || abs( b.y - a.y ) > 1 )
+                {
+                    break;
+                }
+            }
+            if ( corner == 4 )
             {
                 continue;
             }

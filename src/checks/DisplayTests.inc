@@ -1,8 +1,12 @@
+// Distinguish scripted keystrokes from the physical keyboard during intro tests.
+enum { TEST_KEYBOARD = 255 };
+
 // Exercise the normal event handlers in the unattended V4 test.
 static void test_key( SDLKey key, SDLMod mod )
 {
     SDL_Event event = { 0 };
     event.type = SDL_KEYDOWN;
+    event.key.which = TEST_KEYBOARD;
     event.key.state = SDL_PRESSED;
     event.key.keysym.sym = key;
     event.key.keysym.mod = mod;
