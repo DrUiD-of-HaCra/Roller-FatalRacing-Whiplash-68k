@@ -7,6 +7,9 @@ enum { DEFAULT_TERRAIN = LAND_AUTO };
 
 struct RenderLimits limits = { 0, 0, 0, MODEL_FULL, 16, 0, DEFAULT_TERRAIN, 0 };
 int terrain_rows, terrain_width, terrain_active;
+static int explicit_mip, base_width = 128;
+static int requested_width[MIP_GROUPS];
+static const int native_width[MIP_GROUPS] = { 128, 128, 128, 64 };
 static const int ranges[] = { 0, 24, 16, 12 };
 static const int distances[] = { 0, 32, 24, 16, 12 };
 static const int thresholds[] = { 32, 24, 16, 12, 10, 8, 6 };
@@ -32,10 +35,112 @@ static int next_limit( int value, const int *values, int count )
     return values[0];
 }
 
+// Apply per-group overrides after all command line options have been parsed.
+static void set_mip_widths( int width, const int *overrides )
+{
+    for ( int i = 0; i < MIP_GROUPS; ++i )
+    {
+        int value = overrides && overrides[i] ? overrides[i] : width;
+        mip_width[i] = value < native_width[i] ? value : native_width[i];
+    }
+}
+
+// Report a common cap even when 64-wide car textures are already at full size.
+int common_mip_width( void )
+{
+    int width = mip_width[MIP_BG];
+    for ( int i = 1; i < MIP_GROUPS; ++i )
+    {
+        if ( mip_width[i] != (width < native_width[i] ? width : native_width[i]) )
+        {
+            return 0;
+        }
+    }
+    return width;
+}
+
+// Find the shallowest level capable of meeting all requested texture caps.
+static int required_mip( void )
+{
+    int depth = 0;
+    for ( int i = 0; i < MIP_GROUPS; ++i )
+    {
+        while ( (native_width[i]>>depth) > mip_width[i] )
+        {
+            ++depth;
+        }
+    }
+    return depth;
+}
+
+// Change only the selected group and enable mipmapping when needed.
+const char *cycle_mip_width( int group, int larger )
+{
+    static const char *names[] = { "BG", "WALLS", "ROAD", "CARS" };
+    static char label[32];
+    if ( !mips_ready( ) )
+    {
+        return "MIP DATA MISSING";
+    }
+    int value = mip_width[group];
+    if ( larger )
+    {
+        value = value == native_width[group] ? 1 : value * 2;
+    }
+    else
+    {
+        value = value == 1 ? native_width[group] : value / 2;
+    }
+    mip_width[group] = value;
+    if ( !mip_limit || mip_limit < required_mip( ) )
+    {
+        mip_limit = 7;
+    }
+    snprintf( label, sizeof( label ), "%s MAX %d", names[group], value );
+    return label;
+}
+
 // Keep these options independent of the existing FULL, DOUBLE and SPRINT presets.
 const char *cycle_limit( int index )
 {
     static char label[48];
+    if ( index == 9 || index == 0 )
+    {
+        if ( !mips_ready( ) )
+        {
+            return "MIP DATA MISSING";
+        }
+        int width = common_mip_width( );
+        if ( index == 9 )
+        {
+            mip_limit = (mip_limit+1) & 7;
+            if ( width && width < (128>>mip_limit) )
+            {
+                width = 128 >> mip_limit;
+                set_mip_widths( width, NULL );
+            }
+            else if ( !width && mip_limit && mip_limit < required_mip( ) )
+            {
+                mip_limit = required_mip( );
+            }
+        }
+        else
+        {
+            width = width <= 1 ? 128 : width >> 1;
+            set_mip_widths( width, NULL );
+            if ( mip_limit < required_mip( ) )
+            {
+                mip_limit = 7;
+            }
+        }
+        if ( !width )
+        {
+            snprintf( label, sizeof( label ), "MIP %d  GROUP CAPS", mip_limit );
+            return label;
+        }
+        snprintf( label, sizeof( label ), "MIP %d  MAX WIDTH %d", mip_limit, width );
+        return label;
+    }
     if ( index == 1 || index == 3 )
     {
         int *value = index == 1 ? &limits.road : &limits.scenery;
@@ -96,6 +201,50 @@ const char *cycle_limit( int index )
 // Accept the same preset values from AmigaShell as from the keyboard.
 static int parse_limit( const char *arg )
 {
+    if ( !strncmp( arg, "mip=", 4 ) )
+    {
+        explicit_mip = 1;
+        if ( !strcmp( arg + 4, "off" ) )
+        {
+            mip_limit = 0;
+            return 1;
+        }
+        if ( arg[4] < '0' || arg[4] > '7' || arg[5] )
+        {
+            return -1;
+        }
+        mip_limit = arg[4] - '0';
+        return 1;
+    }
+    static const char *caps[] = { "mipbg=", "mipwalls=", "miproad=", "mipcars=", "mipmax=" };
+    for ( int i = 0; i <= MIP_GROUPS; ++i )
+    {
+        size_t length = strlen( caps[i] );
+        if ( strncmp( arg, caps[i], length ) )
+        {
+            continue;
+        }
+        char *end;
+        long width = strtol( arg + length, &end, 10 );
+        int maximum = i == MIP_GROUPS ? 128 : native_width[i];
+        if ( *end || width < 1 || width > maximum || (width & (width-1)) )
+        {
+            return -1;
+        }
+        if ( i == MIP_GROUPS )
+        {
+            base_width = width;
+        }
+        else
+        {
+            requested_width[i] = width;
+        }
+        if ( !explicit_mip )
+        {
+            mip_limit = 7;
+        }
+        return 1;
+    }
     const char *options[] = { "road=", "cars=", "bg=", "lod=", "far=", "clouds=", "terrain=", "landuv=" };
     for ( int i = 0; i < 8; ++i )
     {

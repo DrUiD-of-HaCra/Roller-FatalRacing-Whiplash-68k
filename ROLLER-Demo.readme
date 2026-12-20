@@ -1,0 +1,64 @@
+Short:        Fatal Racing demo for 68060, RTG and MiniGL
+Uploader:     druid19@gmail.com
+Author:       ROLLER contributors and Daniel 'DrUiD' Betke
+Type:         game/race
+Version:      RC2
+Architecture: m68k-amigaos
+Requires:     AmigaOS 3.x, 68060/FPU, RTG, AHI, US Whiplash demo data
+
+ROLLER for Amiga - Fatal Racing / Whiplash Demo
+----------------------------------------------
+
+Race on track 5 with 5, 8 or 16 cars. RC2 combines the software
+renderer and experimental OpenGL in one executable. A graphics card
+with a working MiniGL driver is optional.
+
+This is an independent preview. No original game data, Amiga system
+files or 3D drivers are included. Import the original US Whiplash demo
+on a PC before copying the game to the Amiga.
+
+New in RC2
+----------
+
+- Three Workbench launchers for Auto, Software and OpenGL.
+- 320x200, 640x400 and 800x600. The default is 320x200.
+- Updated software rasterizer for 68060 and precomputed mipmaps.
+- SDL12RTG.library 1.10 with optional MiniGL support, SDK and source.
+
+Installation
+------------
+
+Extract on a PC. From ROLLER-Demo run with Python 3.10 or later:
+
+  python build/demo/install.py --source whipdemo.zip --out FatalDemo
+
+Alternatively the importer can fetch and check the demo for you:
+
+  python build/demo/install.py --download --out FatalDemo
+
+Use a fresh output directory even when upgrading. Transfer FatalDemo
+and Libs/SDL12RTG.library to the Amiga. Keep the .info files.
+
+Back up any older library, quit SDL programs and install the supplied
+version in LIBS:. Reboot if an old version is still resident. Configure
+AHI unit 0. Check the version with Version LIBS:SDL12RTG.library FILE.
+
+In FatalDemo, double-click a ROLLER icon or use Execute Start in
+AmigaShell. Icons require C:IconX. Auto tries OpenGL and uses software
+if opening MiniGL fails. For an explicit choice try:
+
+  Stack 2097152
+  Track5Cars 5 software 320
+  Track5Cars 5 opengl 640
+
+OpenGL needs MiniGL 29.1 or later and a working 3D driver. The intro,
+sky and HUD use a 320x200 source. Software races in larger modes still
+use the original projection grid. These modes need more video memory.
+
+Press Enter to race, F10 for the menu, arrows to drive, F3 for camera,
+F4 for fullscreen, F1 for timings and Esc to exit. See README.md for
+settings, optional music, build instructions and test coverage.
+
+The Amiga port is based on ROLLER. See AUTHORS.txt and LICENSE.
+SDL12-RTG is distributed separately within this archive under its
+own terms. See SDK/COPYING and SDK/CREDITS.

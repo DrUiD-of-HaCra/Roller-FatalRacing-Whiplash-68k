@@ -557,6 +557,10 @@ static void pack_bank( unsigned char *dest, const unsigned char *src, int count 
 // Decode both texture banks before touching the currently displayed track.
 int change_track( int number )
 {
+
+    // Drop the previous course's cached textures.
+    extern void invalidate_tiles( void );
+    invalidate_tiles( );
     char name[32], tex[32] = "", bld[32] = "building.drh";
     int size, bytes, bbytes;
 #ifdef WHIPLASH_DEMO
@@ -602,6 +606,8 @@ int change_track( int number )
     free( buildings );
     setmapsel( building_atlas, 17, 0, BldTextures );
     setmapsel( atlas, 0, 0, NoOfTextures );
+    load_mips( 0, tex, NoOfTextures );
+    load_mips( 17, bld, BldTextures );
     // Pairs crossing a tile row need a contiguous 128-pixel span.
     for ( int i = 0; i + 1 < NoOfTextures; ++i )
     {

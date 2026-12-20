@@ -43,6 +43,102 @@ static float eye[3];
 static float axes[3][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
 static float zoom = 200;
 static int playing_intro, focus_section;
+static uint8 *large_image;
+static DepthSample *large_depth;
+extern DepthSample *span_depth;
+extern int video_width, video_height;
+
+// Expand the background into the native target before drawing geometry.
+extern void expand_layer( unsigned char *dst, const unsigned char *src, int pitch, int keyed, int doubled );
+
+// Switch storage only on mode changes. The original arrays serve 320 and intros.
+unsigned char *resize_raster( int width, int height )
+{
+    free( large_image );
+    free( large_depth );
+    large_depth = NULL;
+    large_image = NULL;
+    if ( width )
+    {
+        large_image = malloc( width * height );
+        large_depth = malloc( width * height * sizeof( *large_depth ) );
+        if ( !large_image || !large_depth )
+        {
+            return resize_raster( 0, 0 );
+        }
+    }
+    return large_image;
+}
+
+// Match a logical effect pixel to the upper left sample on the active raster.
+static inline int effect_offset( int x, int y )
+{
+    return y * (winh / 200) * winw + (x * winw + 319) / 320;
+}
+
+// Paint the footprint of a low-resolution spark, lamp, tire mark or particle.
+static void effect_pixel( int x, int y, int color, int z, int write_z )
+{
+    if ( winw == 320 )
+    {
+        pixels[y*320+x] = color;
+        if ( write_z )
+        {
+            store_depth( y * 320 + x, z );
+        }
+        return;
+    }
+    int start = effect_offset( x, y );
+    int width = winw == 640 ? 2 : 3 - (x&1);
+    for ( int j = 0; j < winh / 200; ++j )
+    {
+        for ( int i = 0; i < width; ++i )
+        {
+            int k = start + j * winw + i;
+            large_image[k] = color;
+            if ( write_z && z_mode != Z_OFF )
+            {
+                large_depth[k] = z;
+            }
+        }
+    }
+}
+
+// Read the corresponding depth value in either target.
+static int effect_visible( int x, int y, int z )
+{
+    if ( winw == 320 )
+    {
+        return depth_passes( y * 320 + x, z );
+    }
+    return z_mode == Z_OFF || z >= large_depth[effect_offset( x, y )];
+}
+
+// Keep projection and the UI in logical units while drawing native spans.
+static void begin_large_raster( void )
+{
+    winw = video_width;
+    winh = video_height;
+    scrptr = large_image;
+    scrptr1 = large_image + winw;
+    span_depth = large_depth;
+    if ( z_mode != Z_OFF )
+    {
+        memset( large_depth, 0, winw * winh * sizeof( *large_depth ) );
+    }
+    expand_layer( large_image, pixels, 320, 0, half_rows );
+}
+
+// Restore the base buffers before the next sky, sprite or intro.
+static void end_large_raster( void )
+{
+    winw = 320;
+    winh = 200;
+    scrptr = pixels;
+    scrptr1 = pixels + 320;
+    span_depth = depth_buffer;
+}
+
 static int first_section;
 static struct ViewRange
 {
@@ -142,7 +238,7 @@ static inline tPoint project( const float *point )
 // Encode clip planes so one common bit rejects a whole polygon.
 static inline int outside( tPoint point )
 {
-    return (point.x<0) | ((point.x>=320)<<1) | ((point.y<0)<<2) | ((point.y>=winh)<<3);
+    return (point.x<0) | ((point.x>=320)<<1) | ((point.y<0)<<2) | ((point.y>=200)<<3);
 }
 
 struct SpriteTile
@@ -285,13 +381,12 @@ static void draw_particle( const float *point, int tile, float radius )
                 depth_conflict( offset );
             }
 #endif
-            if ( color && depth_passes( offset, q ) )
+            if ( color && effect_visible( x, y, q ) )
             {
 #ifdef MAKE_VISIBILITY
                 touched_cars |= active_car;
 #endif
-                pixels[offset] = color;
-                store_depth( offset, q );
+                effect_pixel( x, y, color, q, 1 );
             }
         }
     }
@@ -338,6 +433,7 @@ void wheel_pose( int driver, float distance, float speed )
 // Set the source tile orientation for model faces and cached sprites.
 static inline void reflect_uv( int flags );
 
+extern int gpu_active;
 #include "Vehicles.inc"
 
 static uint8 building_atlas[12 * 16384];
@@ -352,64 +448,17 @@ struct StructureFace
 static int structure_start[MAX_SECTIONS + 1];
 static struct StructureFace structures[MAX_SECTIONS * 20];
 
-#include "Mask.inc"
-static const unsigned char *hints;
-static int check_box;
-
 #include "Visibility.inc"
-
-// Look up a possible hidden face, then prove it using the current Z buffer.
-static int hidden_box( const tPolyParams *face, const float *z )
-{
-    int x0 = 320, x1 = 0, y0 = 200, y1 = 0;
-    float nearest = z[0];
-    for ( int i = 0; i < face->uiNumVerts; ++i )
-    {
-        int x = face->vertices[i].x;
-        int y = face->vertices[i].y;
-        x0 = x < x0 ? x : x0;
-        x1 = x > x1 ? x : x1;
-        y0 = y < y0 ? y : y0;
-        y1 = y > y1 ? y : y1;
-        nearest = z[i] < nearest ? z[i] : nearest;
-    }
-    x0 = x0 < 0 ? 0 : x0;
-    y0 = y0 < 0 ? 0 : y0;
-    x1 = x1 > 320 ? 320 : x1;
-    y1 = y1 > 200 ? 200 : y1;
-    int area = (x1-x0) * (y1-y0);
-    if ( x1 <= x0 || y1 <= y0 || area > 64 )
-    {
-        return 0;
-    }
-    int upper = ordered_depth( depth_key( nearest ) );
-    for ( int y = y0; y < y1; ++y )
-    {
-        for ( int x = x0; x < x1; ++x )
-        {
-            if ( depth_buffer[y*320+x] <= upper )
-            {
-                return 0;
-            }
-        }
-    }
-    return 1;
-}
-
 
 static int light_terrain;
 
 // Select a textured or flat surface for track geometry.
-static void track_face( tPolyParams *face, const float *z )
+static void track_face( tPolyParams *face, const float *z, int group )
 {
     // A collapsed triangle or quad cannot cover a span. Skip depth and UV setup.
     const tPoint *v = face->vertices;
     if ( (v[0].y == v[1].y && v[0].y == v[2].y && (face->uiNumVerts == 3 || v[0].y == v[3].y)) ||
          (v[0].x == v[1].x && v[0].x == v[2].x && (face->uiNumVerts == 3 || v[0].x == v[3].x)) )
-    {
-        return;
-    }
-    if ( check_box && hidden_box( face, z ) )
     {
         return;
     }
@@ -445,7 +494,7 @@ static void track_face( tPolyParams *face, const float *z )
         }
         int map = id >= EXPLICIT_MAP ? id - EXPLICIT_MAP : (id >= 256 ? 17*257+(id&255) : id);
         uint8 *texture = map < 256 && tile_mask == 0x3f7f ? pair_tile[map] : mapsel[map];
-        depth_face( face, z, texture, 0 );
+        mapped_face( face, z, texture, map, group );
         perspective_uv = previous;
         ++perf.textured;
         end_stage( TEX, raster );
@@ -458,10 +507,47 @@ static void track_face( tPolyParams *face, const float *z )
     }
 }
 
+extern int sending;
+
+// Queue the unprojected vertices while the authored UV orientation is active.
+extern void submit_world( const float *points[4], int key, unsigned char *tex, int color );
+
+// Keep material selection on the CPU and let MiniGL clip near-plane crossings.
+static void queue_world( const float *points[4], int surface )
+{
+    float far = 0;
+    for ( int i = 0; i < 4; ++i )
+    {
+        float z = view_depth( points[i] );
+        if ( z > far )
+        {
+            far = z;
+        }
+    }
+    if ( far < ROAD_NEAR_DEPTH )
+    {
+        return;
+    }
+    uint8 *tex = NULL;
+    int color = surface == GLASS_SURFACE ? -1 : surface & 255;
+    if ( (textures && surface < 512) || surface >= EXPLICIT_MAP )
+    {
+        int map = surface >= EXPLICIT_MAP ? surface - EXPLICIT_MAP : (surface >= 256 ? 17*257+(surface&255) : surface);
+        tex = map < 256 && tile_mask == 0x3f7f ? pair_tile[map] : mapsel[map];
+        color = 0;
+    }
+    submit_world( points, depth_key( far ), tex, color );
+}
+
 // Clip a convex quad to the near plane before passing it to the rasterizer.
-static void draw_quad( const float *points[4], int surface )
+static void draw_quad( const float *points[4], int surface, int group )
 {
     tPolyParams face;
+    if ( sending )
+    {
+        queue_world( points, surface );
+        return;
+    }
     face.iSurfaceType = surface;
     face.uiNumVerts = 4;
     float depth[4];
@@ -481,7 +567,7 @@ static void draw_quad( const float *points[4], int surface )
         }
         if ( !reject )
         {
-            track_face( &face, depth );
+            track_face( &face, depth, group );
         }
         return;
     }
@@ -539,7 +625,7 @@ static void draw_quad( const float *points[4], int surface )
             }
         }
         float z[] = { clipped_z[0], clipped_z[i], clipped_z[i+1] };
-        track_face( &face, z );
+        track_face( &face, z, group );
     }
     memcpy( startsx, original[0], sizeof( startsx ) );
     memcpy( startsy, original[1], sizeof( startsy ) );
@@ -656,7 +742,7 @@ static int back_facing( const float *points[4] )
 }
 
 // Apply the authored UV reflections around the near clipping path.
-static void draw_track_quad( const float *points[4], int material_id, int flags )
+static void draw_track_quad( const float *points[4], int material_id, int flags, int group )
 {
     int previous_side = double_sided;
     if ( z_mode == Z_OFF )
@@ -677,7 +763,7 @@ static void draw_track_quad( const float *points[4], int material_id, int flags 
     {
         reflect_uv( flags );
     }
-    draw_quad( points, material_id );
+    draw_quad( points, material_id, group );
     if ( z_mode == Z_OFF )
     {
         double_sided = previous_side;
@@ -709,7 +795,7 @@ static void draw_close_model( int driver, int id, const float world[][3] )
         {
             points[j] = world[polygon->verts[j]];
         }
-        draw_track_quad( points, material_id, flags );
+        draw_track_quad( points, material_id, flags, MIP_CARS );
         ++perf.commands;
     }
 }
@@ -736,7 +822,7 @@ static void draw_billboard( int s, const float *right, const float *forward )
         points[j] = vertices[j];
     }
     OBJECT_STATS( SIGN_OBJ, s, view_depth( item->center ) );
-    draw_track_quad( points, EXPLICIT_MAP + 17 * 257 + item->tile, item->flags );
+    draw_track_quad( points, EXPLICIT_MAP + 17 * 257 + item->tile, item->flags, MIP_BG );
 }
 
 struct Projection
@@ -760,6 +846,11 @@ static void project_edge( struct Projection *edge, const float points[][3], int 
     for ( int i = 0; i < count; ++i )
     {
         edge[i].world = points[i];
+        if ( sending )
+        {
+            edge[i].mask = 0;
+            continue;
+        }
         edge[i].depth = view_depth( points[i] );
         if ( edge[i].depth < ROAD_NEAR_DEPTH )
         {
@@ -793,7 +884,7 @@ static void prepare_strip( struct Strip *strip, int s, int next, int ground )
 }
 
 // Retain the original vertex order and fall back to clipping near the camera.
-static void draw_strip( const struct Strip *strip, int k, int id, int flags, int cross )
+static void draw_strip( const struct Strip *strip, int k, int id, int flags, int cross, int group )
 {
     const struct Projection *a = strip->edge[strip->row] + k;
     const struct Projection *b = strip->edge[strip->row^1] + k;
@@ -802,7 +893,7 @@ static void draw_strip( const struct Strip *strip, int k, int id, int flags, int
     {
         return;
     }
-    if ( (flags&8) || (masks&16) )
+    if ( sending || (flags&8) || (masks&16) )
     {
         const float *points[] = { b[1].world, b[0].world, a[0].world, a[1].world };
         if ( !cross )
@@ -812,7 +903,7 @@ static void draw_strip( const struct Strip *strip, int k, int id, int flags, int
             points[2] = a[1].world;
             points[3] = b[1].world;
         }
-        draw_track_quad( points, id, flags );
+        draw_track_quad( points, id, flags, group );
         return;
     }
     tPolyParams face;
@@ -831,12 +922,19 @@ static void draw_strip( const struct Strip *strip, int k, int id, int flags, int
     depth[cross+1] = a[0].depth;
     depth[cross+2] = a[1].depth;
     depth[cross ? 0 : 3] = b[1].depth;
-    track_face( &face, depth );
+    track_face( &face, depth, group );
     if ( flags )
     {
         reflect_uv( flags );
     }
 }
+
+
+// Enable the bridge for race frames only.
+extern int sending;
+
+// Read the indexed GPU output.
+void receive_frame( unsigned char *image );
 
 #include "Road.inc"
 
@@ -858,9 +956,16 @@ const unsigned char *drive_frame( float position, float lane, float motion, int 
     follow( position, lane );
     end_stage( CAMERA, cam );
     unsigned long prep = begin_stage( );
+    if ( gpu_active )
+    {
+        prepare_camera( );
+        batch_count = 0;
+        memset( in_batch, 0, sizeof( in_batch ) );
+    }
     prepare_grid( numcars - 1, position, lane, motion );
     end_stage( PREP, prep );
     unsigned long scene = begin_stage( );
+    sending = gpu_active;
     draw( mask );
     if ( close_view == 3 && (detail&1) )
     {
@@ -868,6 +973,14 @@ const unsigned char *drive_frame( float position, float lane, float motion, int 
         OBJECT_STATS( CAR_OBJ, 0, 0 );
         draw_camera_car( 0, &cockpit );
         end_stage( CARS, body );
+    }
+    if ( sending )
+    {
+        receive_frame( pixels );
+    }
+    if ( winw > 320 )
+    {
+        end_large_raster( );
     }
     end_stage( SCENE, scene );
     return pixels;

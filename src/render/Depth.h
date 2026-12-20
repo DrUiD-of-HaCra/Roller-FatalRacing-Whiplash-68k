@@ -119,6 +119,12 @@ static inline int depth_key( float z )
     return (int)( 80000000000.0f / (z > 80 ? z : 80) );
 }
 
+// Read a palette-filtered bank for the current track or car models.
+void load_mips( int bank, const char *name, int count );
+
+// Draw a texture with a known map selector and optional mip levels.
+void mapped_face( tPolyParams *face, const float *z, uint8 *tile, int map, int group );
+
 // Draw one flat or textured face with a camera distance for each screen vertex.
 void depth_face( tPolyParams *face, const float *z, uint8 *tile, int color );
 

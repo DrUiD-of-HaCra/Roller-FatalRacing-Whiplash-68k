@@ -41,7 +41,14 @@ static int depth_check( int full )
         for ( int i = 0; i < 320 * 200; ++i )
         {
             different += normal[i] != pixels[i];
-            wrong += keys[i] != depth_buffer[i];
+            if ( keys[i] != depth_buffer[i] )
+            {
+                if ( wrong < 8 )
+                {
+                    printf( "section=%d x=%d y=%d expected=%d reversed=%d\n", section, i % 320, i / 320, keys[i], depth_buffer[i] );
+                }
+                ++wrong;
+            }
         }
         changed += different;
         if ( different > maximum )

@@ -127,7 +127,7 @@ static void toggle_csv( void )
     {
         fprintf( recording, ",%s_us", metric_names[i] );
     }
-    fprintf( recording, ",intro_frame,roof_uv,scene_rows,zbuf,road_sections,car_k,background_sections,car_lod,lod_k,clouds_off,mesh_k,terrain_rows,terrain_width,terrain_mode,land_uv_light,sprite_calls\n" );
+    fprintf( recording, ",intro_frame,roof_uv,scene_rows,zbuf,road_sections,car_k,background_sections,car_lod,lod_k,clouds_off,mesh_k,terrain_rows,terrain_width,terrain_mode,land_uv_light,sprite_calls,mip_limit,mip_max,mip0,mip1,mip2,mip3,mip4,mip5,mip6,mip7,mip_bg,mip_walls,mip_road,mip_cars,seen_bg,seen_walls,seen_road,seen_cars\n" );
     if ( fflush( recording ) || ferror( recording ) )
     {
         show_error = 1;
@@ -230,10 +230,17 @@ static void finish_frame( int section, int lap, int fullscreen )
         {
             fprintf( recording, ",%lu", micros( perf.ticks[i] ) );
         }
-        fprintf( recording, ",%d,%d,%d,%s,%d,%d,%d,%s,%d,%d,%d,%d,%d,%d,%d,%lu\n", intro_number, roof_uv, half_rows ? 100 : 200,
+        fprintf( recording, ",%d,%d,%d,%s,%d,%d,%d,%s,%d,%d,%d,%d,%d,%d,%d,%lu,%d,%d", intro_number, roof_uv, half_rows ? 100 : 200,
                  z_label( ), limits.road, limits.cars, limits.scenery, model_label( ), limits.threshold, limits.hide_clouds,
                  limits.model == MODEL_MESH || limits.model == MODEL_CHAIN ? mesh_threshold( ) : 0, terrain_rows, terrain_width,
-                 terrain_active, limits.light_uv, perf.sprite_calls );
+                 terrain_active, limits.light_uv, perf.sprite_calls, mip_limit, common_mip_width( ) );
+        for ( int level = 0; level < 8; ++level )
+        {
+            fprintf( recording, ",%lu", perf.mip_faces[level] );
+        }
+        fprintf( recording, ",%d,%d,%d,%d,%u,%u,%u,%u\n",
+                 mip_width[MIP_BG], mip_width[MIP_WALLS], mip_width[MIP_ROAD], mip_width[MIP_CARS],
+                 perf.mip_seen[MIP_BG], perf.mip_seen[MIP_WALLS], perf.mip_seen[MIP_ROAD], perf.mip_seen[MIP_CARS] );
         if ( now - flushed >= 1000 )
         {
             flushed = now;
@@ -287,7 +294,7 @@ static void draw_profile( SDL_Surface *screen )
     label( screen, 245, 3, buf );
     if ( show_profile )
     {
-        for ( int y = 12; y < 135; ++y )
+        for ( int y = 12; y < 151; ++y )
         {
             memset( (unsigned char *)screen->pixels + y*screen->pitch + 163, dark, 156 );
         }
@@ -331,6 +338,12 @@ static void draw_profile( SDL_Surface *screen )
             snprintf( buf, sizeof( buf ), "%dX%d %s", terrain_width, terrain_rows, uv );
         }
         label( screen, 268, 127, buf );
+        snprintf( buf, sizeof( buf ), "9 MIP %d %s  0 ALL  SHIFT CTRL 1-4", mip_limit,
+                  !mips_ready( ) ? "NA" : mip_limit ? "ON" : "OFF" );
+        label( screen, 167, 135, buf );
+        snprintf( buf, sizeof( buf ), "BG %d WALL %d ROAD %d CARS %d",
+                  mip_width[MIP_BG], mip_width[MIP_WALLS], mip_width[MIP_ROAD], mip_width[MIP_CARS] );
+        label( screen, 167, 143, buf );
     }
     if ( *notice && SDL_GetTicks( ) - notice_start < 2000 )
     {

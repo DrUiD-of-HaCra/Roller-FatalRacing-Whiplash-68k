@@ -65,7 +65,7 @@ static void draw_terrain( struct Strip *strip, int s, int next )
         {
             continue;
         }
-        draw_strip( strip, k, id, track_uv[s][k+6], k == 2 );
+        draw_strip( strip, k, id, track_uv[s][k+6], k == 2, MIP_BG );
     }
     light_terrain = 0;
     if ( z_mode == Z_HYBRID )
@@ -87,7 +87,7 @@ static void draw_walls( int s, int next, int mask, int glass )
             int b = side ? next : s;
             const float *points[] = { walls[a][side].top, walls[b][side].top,
                                       road[b][wall->edge], road[a][wall->edge] };
-            draw_track_quad( points, glass ? GLASS_SURFACE : material[s][3+side], glass ? 0 : track_uv[s][3+side] );
+            draw_track_quad( points, glass ? GLASS_SURFACE : material[s][3+side], glass ? 0 : track_uv[s][3+side], MIP_WALLS );
         }
     }
     if ( !glass && (detail & 4) && material[s][5] >= 0 && visible_face( s*16+5 ) )
@@ -95,17 +95,17 @@ static void draw_walls( int s, int next, int mask, int glass )
         if ( roof_cap[s] )
         {
             const float *cap[] = { terrain[next][1], terrain[next][4], terrain[next][5], terrain[next][0] };
-            draw_track_quad( cap, material[s][5], track_uv[s][5] );
+            draw_track_quad( cap, material[s][5], track_uv[s][5], MIP_WALLS );
         }
         if ( roof_cap[next] && material[next][5] >= 0 )
         {
             const float *cap[] = { terrain[s][4], terrain[s][1], terrain[s][0], terrain[s][5] };
-            draw_track_quad( cap, material[next][5], track_uv[next][5] );
+            draw_track_quad( cap, material[next][5], track_uv[next][5], MIP_WALLS );
         }
         const float *roof[] = { walls[next][0].top, walls[next][1].top, walls[s][1].top, walls[s][0].top };
         perspective_uv = textures && material[s][5] < 512 ? (roof_uv ? 1 : -1) : 0;
         reflect_uv( track_uv[s][5] );
-        draw_quad( roof, material[s][5] );
+        draw_quad( roof, material[s][5], MIP_WALLS );
         reflect_uv( track_uv[s][5] );
         perspective_uv = 0;
     }
@@ -217,15 +217,13 @@ static void draw_structures( int s, unsigned flags )
         }
         const struct StructureFace *face = &structures[f];
         const float *points[] = { face->corners[0], face->corners[1], face->corners[2], face->corners[3] };
-        draw_track_quad( points, face->surface, face->flags );
+        draw_track_quad( points, face->surface, face->flags, MIP_BG );
     }
 }
 
 // Draw the visible sections across either side of the lap boundary.
 static void draw( int mask )
 {
-    check_box = 0;
-    hints = NULL;
     SPAN_GROUP( SKY_SPANS );
     unsigned long sky_start = begin_stage( );
     int ground_color = scenery[focus_section].ground;
@@ -264,6 +262,11 @@ static void draw( int mask )
     if ( terrain_on && !half_rows && !visibility && z_mode == Z_FULL )
     {
         terrain_active = limits.terrain_mode;
+        // Reduced terrain modes use fixed 320-wide scratch buffers.
+        if ( large_image && !playing_intro && terrain_active != LAND_FRONT )
+        {
+            terrain_active = LAND_AUTO;
+        }
     }
 #endif
 #if defined( DEPTH16 ) || defined( MAKE_VISIBILITY )
@@ -277,9 +280,6 @@ static void draw( int mask )
         terrain_active = LAND_AUTO;
     }
     int front = terrain_active == LAND_FRONT;
-    hints = front && track_number == 5 && track_count == 367 && structure_start[track_count] == 392 &&
-            (unsigned)( focus_section ) < 367 ? camera_masks + 800 * focus_section : NULL;
-    check_box = 0;
     int ascending = reverse_sections != front;
     int start = ascending ? first_section : far;
     int stop = ascending ? far + 1 : first_section - 1;
@@ -305,6 +305,10 @@ static void draw( int mask )
 #endif
     scrptr = pixels;
     scrptr1 = pixels + winw;
+    if ( large_image && !playing_intro )
+    {
+        begin_large_raster( );
+    }
 #ifndef NO_ZBUFFER
     if ( terrain_active == LAND_ADAPT )
     {
@@ -458,7 +462,7 @@ static void draw( int mask )
                 // Only the center may bypass Z. Both shoulders still occlude walls.
                 bounds.limit = e == 1 && !extra_count ? 0 : 200;
             }
-            draw_strip( &strip, e, material[s][e], track_uv[s][e], 1 );
+            draw_strip( &strip, e, material[s][e], track_uv[s][e], 1, MIP_ROAD );
             if ( z_mode == Z_HYBRID )
             {
                 bounds = full_rows;
@@ -514,7 +518,6 @@ static void draw( int mask )
     object_id = -1;
 #endif
     bounds = full_rows;
-    check_box = 0;
     if ( detail & 1 )
     {
         unsigned long part = begin_stage( );
@@ -530,7 +533,15 @@ static void draw( int mask )
                 active_car = 1u << i;
 #endif
                 OBJECT_STATS( SHADOW_OBJ, i, cars[i].distance );
-                depth_face( &cars[i].shadow, cars[i].shadow_z, NULL, -2 );
+                if ( sending )
+                {
+                    const float *corners[] = { shadow_points[i][0], shadow_points[i][1], shadow_points[i][2], shadow_points[i][3] };
+                    submit_world( corners, depth_key( cars[i].distance ), NULL, -2 );
+                }
+                else
+                {
+                    depth_face( &cars[i].shadow, cars[i].shadow_z, NULL, -2 );
+                }
                 ++perf.flat;
                 end_stage( FLAT, raster );
             }
@@ -550,7 +561,7 @@ static void draw( int mask )
             if ( cars[i].count )
             {
                 depth_priority = far - cars[i].draw_at;
-                for ( int j = 0; j < cars[i].count; ++j )
+                for ( int j = 0; (!sending || !in_batch[i]) && j < cars[i].count; ++j )
                 {
                     int index = cars[i].sorted[j];
                     const float *z = cars[i].face_z[index];
@@ -572,7 +583,8 @@ static void draw( int mask )
                         int flags = !!(face.iSurfaceType&SURFACE_FLAG_FLIP_HORIZ) + 2 * !!(face.iSurfaceType&SURFACE_FLAG_FLIP_VERT);
                         unsigned long raster = begin_stage( );
                         reflect_uv( flags );
-                        depth_face( &face, z, mapsel[257*(1+cars[i].model)+id], 0 );
+                        int map = 257 * (1+cars[i].model) + id;
+                        mapped_face( &face, z, mapsel[map], map, MIP_CARS );
                         reflect_uv( flags );
                         ++perf.textured;
                         end_stage( TEX, raster );
@@ -597,7 +609,7 @@ static void draw( int mask )
                     {
                         tPoint lamp = cars[i].lamps[j];
                         if ( (unsigned)lamp.x < 320 && (unsigned)lamp.y < 200 &&
-                             depth_passes( lamp.y * 320 + lamp.x, sample_depth( depth_key( cars[i].distance - 900 ) ) ) )
+                             effect_visible( lamp.x, lamp.y, sample_depth( depth_key( cars[i].distance - 900 ) ) ) )
                         {
                             dot( lamp.x, lamp.y, 0xe7 );
                         }
@@ -631,8 +643,6 @@ static void draw( int mask )
     active_car = 0;
 #endif
     SPAN_GROUP( WALL_SPANS );
-    hints = NULL;
-    check_box = 0;
     if ( glass_count )
     {
         unsigned long part = begin_stage( );

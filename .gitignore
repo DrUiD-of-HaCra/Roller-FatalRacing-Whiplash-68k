@@ -79,5 +79,22 @@
 !/tools/unpack.py
 !/src/render/CarSprites.inc
 !/src/render/Limits.inc
-!/src/render/Mask.inc
 !/src/render/ObjectStats.inc
+!/launch/ROLLER Auto
+!/launch/ROLLER Auto.info
+!/launch/ROLLER OpenGL
+!/launch/ROLLER OpenGL.info
+!/launch/ROLLER Software
+!/launch/ROLLER Software.info
+!/launch/Start
+!/ROLLER-Demo.readme
+!/src/Direct.inc
+!/src/Native.c
+!/src/render/DrawMesh.inc
+!/src/render/GridGL.c
+!/src/render/Inverse.inc
+!/src/render/Mesh.h
+!/src/render/Mipmaps.inc
+!/src/render/PrepareMesh.inc
+!/tools/icons.py
+!/tools/mipmaps.py

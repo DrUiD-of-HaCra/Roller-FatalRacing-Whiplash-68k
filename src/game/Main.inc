@@ -8,6 +8,10 @@ int main( int argc, const char **argv, const char **envp )
     {
         return 20;
     }
+
+    // Select the backend before interpreting track and benchmark arguments.
+    extern void choose_renderer( int *argc, const char **argv );
+    choose_renderer( &argc, argv );
     // Renderer switches follow the normal game or benchmark arguments.
     while ( argc > 1 )
     {
@@ -31,6 +35,12 @@ int main( int argc, const char **argv, const char **envp )
             break;
         }
         --argc;
+    }
+    set_mip_widths( base_width, requested_width );
+    if ( mip_limit && mip_limit < required_mip( ) )
+    {
+        puts( "Width limit needs a deeper mip level. Try mip=7." );
+        return 20;
     }
     if ( argc > 1 && (!strcmp( argv[argc-1], "full" ) || !strcmp( argv[argc-1], "fast" )) &&
          (argc == 2 || (argv[1][0] >= '0' && argv[1][0] <= '9') ||
@@ -90,6 +100,12 @@ int main( int argc, const char **argv, const char **envp )
     for ( int i = 0; i < 8; ++i )
     {
         setmapsel( body_atlas[i], i + 1, 0, 54 );
+    }
+    load_mips( 1, "grid.atlas", 8 * 54 );
+    if ( mip_limit && !mips_ready( ) )
+    {
+        puts( "Missing mip banks. Run tools/mipmaps.py on the installed game." );
+        return 20;
     }
     if ( !read_asset( "effects.tiles", &effects[0][0], sizeof( effects ) ) )
     {

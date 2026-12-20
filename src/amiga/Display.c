@@ -17,11 +17,11 @@ int check_sdl_runtime( void )
 {
     extern void *SDL12RTGBase;
     const struct Library *library = SDL12RTGBase;
-    if ( library && (library->lib_Version > 1 || (library->lib_Version == 1 && library->lib_Revision >= 6)) )
+    if ( library && (library->lib_Version > 1 || (library->lib_Version == 1 && library->lib_Revision >= 10)) )
     {
         return 1;
     }
-    puts( "Install SDL12RTG.library 1.6 or newer in LIBS: and restart the Amiga." );
+    puts( "Install the supplied SDL12RTG.library 1.10 in LIBS: and restart the Amiga." );
     return 0;
 }
 
@@ -107,7 +107,7 @@ static void start_grid( struct Race *race, int replay );
 #include "Menu.inc"
 
 // Recreate the indexed surface and reapply the palette after changing video modes.
-static SDL_Surface *video_mode( int full, SDL_Color *colors )
+static SDL_Surface *indexed_mode( int full, SDL_Color *colors )
 {
     Uint32 flags = SDL_SWSURFACE | (full ? SDL_FULLSCREEN : 0);
     SDL_Surface *s = SDL_SetVideoMode( 320, 200, 8, flags );
@@ -118,6 +118,236 @@ static SDL_Surface *video_mode( int full, SDL_Color *colors )
     SDL_SetColors( s, colors, 0, 256 );
     SDL_ShowCursor( SDL_DISABLE );
     return s;
+}
+
+// Discard GL objects while SDL still owns the old context.
+extern void end_direct( void );
+
+// Bind the SDK entry points and prepare GL resources.
+extern int open_direct( void );
+
+// Composite the palette overlay and swap once.
+extern void present_direct( const unsigned char *pixels, int pitch, int intro, int sample );
+
+// Invalidate cached names before replacing the context.
+extern void invalidate_tiles( void );
+
+// Allocate a native raster and depth buffer for the software race only.
+extern unsigned char *resize_raster( int width, int height );
+
+int gpu_active;
+int video_width = 320, video_height = 200;
+static SDL_Surface *output;
+static unsigned char *race_image;
+static int requested_gl = -1;
+static SDL_Surface *canvas;
+
+// Remove video options before the original track and benchmark parser runs.
+void choose_renderer( int *argc, const char **argv )
+{
+    int keep = 1;
+    for ( int i = 1; i < *argc; ++i )
+    {
+        const char *arg = argv[i];
+        if ( !strcmp( arg, "software" ) || !strcmp( arg, "opengl" ) || !strcmp( arg, "auto" ) )
+        {
+            requested_gl = !strcmp( arg, "auto" ) ? -1 : !strcmp( arg, "opengl" );
+        }
+        else if ( !strcmp( arg, "640" ) || !strcmp( arg, "640x400" ) )
+        {
+            video_width = 640;
+            video_height = 400;
+        }
+        else if ( !strcmp( arg, "800" ) || !strcmp( arg, "800x600" ) )
+        {
+            video_width = 800;
+            video_height = 600;
+        }
+        else if ( !strcmp( arg, "320" ) || !strcmp( arg, "320x200" ) )
+        {
+            video_width = 320;
+            video_height = 200;
+        }
+        else
+        {
+            argv[keep++] = arg;
+        }
+    }
+    *argc = keep;
+    argv[keep] = NULL;
+}
+
+// Enlarge an indexed sky, intro or keyed HUD without filtering palette indices.
+void expand_layer( unsigned char *dst, const unsigned char *src, int pitch, int keyed, int doubled )
+{
+    int lines = video_height / 200;
+    for ( int y = 0; y < 200; ++y )
+    {
+        const unsigned char *row = src + (doubled ? y&~1 : y) * pitch;
+        unsigned char *first = dst;
+        for ( int x = 0; x < 320; ++x )
+        {
+            unsigned char c = row[x];
+            int repeat = video_width == 640 ? 2 : 3 - (x&1);
+            if ( !keyed || c != 253 )
+            {
+                dst[0] = c;
+                dst[1] = c;
+                if ( repeat == 3 )
+                {
+                    dst[2] = c;
+                }
+                for ( int j = 1; keyed && j < lines; ++j )
+                {
+                    memcpy( dst + j * video_width, dst, repeat );
+                }
+            }
+            dst += repeat;
+        }
+        for ( int j = 1; j < lines; ++j )
+        {
+            if ( !keyed )
+            {
+                memcpy( dst, first, video_width );
+            }
+            dst += video_width;
+        }
+    }
+}
+
+// Composite at the original HUD coordinates over the native software image.
+static int present_indexed( SDL_Surface *screen, int intro )
+{
+    if ( !output )
+    {
+        SDL_UpdateRect( screen, 0, 0, screen->w, screen->h );
+        return 1;
+    }
+    if ( !intro && half_rows )
+    {
+        for ( int y = 0; y < video_height; y += 2 )
+        {
+            unsigned char *row = race_image + y * video_width;
+            memcpy( row + video_width, row, video_width );
+        }
+    }
+    expand_layer( race_image, screen->pixels, screen->pitch, !intro, 0 );
+    if ( SDL_LockSurface( output ) < 0 )
+    {
+        return 0;
+    }
+    for ( int y = 0; y < video_height; ++y )
+    {
+        memcpy( (unsigned char *)output->pixels + y * output->pitch, race_image + y * video_width, video_width );
+    }
+    SDL_UnlockSurface( output );
+    SDL_UpdateRect( output, 0, 0, 0, 0 );
+    return 1;
+}
+
+// Free only the scratch surface. SDL owns the display and context.
+static void close_direct_display( void )
+{
+    if ( gpu_active )
+    {
+        end_direct( );
+        invalidate_tiles( );
+        gpu_active = 0;
+    }
+    if ( output )
+    {
+        resize_raster( 0, 0 );
+        output = NULL;
+        race_image = NULL;
+    }
+    if ( canvas )
+    {
+        SDL_FreeSurface( canvas );
+        canvas = NULL;
+    }
+}
+
+// Request an SDL context and bind all GL calls again after a mode change.
+static SDL_Surface *gl_mode( int full, SDL_Color *colors )
+{
+    if ( SDL_GL_SetAttribute( SDL_GL_DEPTH_SIZE, 16 ) < 0 ||
+         SDL_GL_SetAttribute( SDL_GL_DOUBLEBUFFER, 1 ) < 0 )
+    {
+        return NULL;
+    }
+    SDL_Surface *video = SDL_SetVideoMode( video_width, video_height, 16, SDL_OPENGL | (full ? SDL_FULLSCREEN : 0) );
+    if ( !video )
+    {
+        return NULL;
+    }
+    if ( !(video->flags & SDL_OPENGL) || video->w != video_width || video->h != video_height )
+    {
+        SDL_SetError( "Unexpected SDL_OPENGL surface size" );
+        return NULL;
+    }
+    canvas = SDL_CreateRGBSurface( 0, 320, 200, 8, 0, 0, 0, 0 );
+    if ( !canvas || !open_direct( ) )
+    {
+        return NULL;
+    }
+    gpu_active = 1;
+    canvas->flags |= video->flags & SDL_FULLSCREEN;
+    SDL_SetColors( canvas, colors, 0, 256 );
+    SDL_ShowCursor( SDL_DISABLE );
+    return canvas;
+}
+
+// Keep software independent of GL and let only auto recover transparently.
+static SDL_Surface *video_mode( int full, SDL_Color *colors )
+{
+    close_direct_display( );
+    if ( video_width != 320 )
+    {
+        printf( "Mode=%dx%d\n", video_width, video_height );
+    }
+    if ( requested_gl )
+    {
+        SDL_ClearError( );
+        if ( gl_mode( full, colors ) )
+        {
+            puts( "Renderer=opengl" );
+            return canvas;
+        }
+        printf( "OpenGL unavailable: %s\n", SDL_GetError( ) );
+        close_direct_display( );
+        if ( requested_gl > 0 )
+        {
+            return NULL;
+        }
+        requested_gl = 0;
+    }
+    if ( video_width != 320 )
+    {
+        output = SDL_SetVideoMode( video_width, video_height, 8, SDL_SWSURFACE | (full ? SDL_FULLSCREEN : 0) );
+        if ( !output || output->w != video_width || output->h != video_height || output->format->BitsPerPixel != 8 )
+        {
+            return NULL;
+        }
+        race_image = resize_raster( video_width, video_height );
+        canvas = SDL_CreateRGBSurface( 0, 320, 200, 8, 0, 0, 0, 0 );
+        if ( !race_image || !canvas )
+        {
+            close_direct_display( );
+            return NULL;
+        }
+        canvas->flags |= output->flags & SDL_FULLSCREEN;
+        SDL_SetColors( output, colors, 0, 256 );
+        SDL_SetColors( canvas, colors, 0, 256 );
+        SDL_ShowCursor( SDL_DISABLE );
+        puts( "Renderer=software" );
+        return canvas;
+    }
+    SDL_Surface *screen = indexed_mode( full, colors );
+    if ( screen )
+    {
+        puts( "Renderer=software" );
+    }
+    return screen;
 }
 
 #include "DisplayTests.inc"
@@ -199,9 +429,9 @@ int drive_display( int replay, int preset, int audio )
         replay = 9;
     }
     int intro_test = replay == 5;
+    struct RenderLimits initial_limits = limits;
     int initial_terrain = limits.terrain_mode;
-    int initial_model = limits.model;
-    int initial_threshold = limits.threshold;
+    int check_mips = intro_test && !mip_limit && common_mip_width( ) == 128 && mips_ready( );
     int intro_bench = replay == 6;
     int paused = replay == 4 && preset > 0;
     intro_number = replay >= 4 && replay < 9 ? (paused ? preset : 1) : 0;
@@ -234,11 +464,13 @@ int drive_display( int replay, int preset, int audio )
     frequency = ReadEClock( &stamp );
     if ( !screen || !frequency )
     {
+        close_direct_display( );
         SDL_Quit( );
         return 20;
     }
     if ( speed_test && !(screen->flags&SDL_FULLSCREEN) )
     {
+        close_direct_display( );
         SDL_Quit( );
         return 20;
     }
@@ -274,6 +506,29 @@ int drive_display( int replay, int preset, int audio )
                 test_key( SDLK_z, KMOD_LSHIFT );
             }
 #endif
+            if ( check_mips && (sample == 1 || sample == 2) )
+            {
+                test_key( sample == 1 ? SDLK_9 : SDLK_0, KMOD_NONE );
+            }
+            if ( check_mips && sample == 3 )
+            {
+                for ( int i = 0; i < 7; ++i )
+                {
+                    test_key( SDLK_9, KMOD_NONE );
+                }
+            }
+            if ( check_mips && sample >= 4 && sample <= 7 )
+            {
+                test_key( (SDLKey)( SDLK_1 + sample - 4 ), KMOD_LSHIFT );
+            }
+            if ( check_mips && sample == 8 )
+            {
+                for ( int i = 0; i < MIP_GROUPS; ++i )
+                {
+                    test_key( (SDLKey)( SDLK_1 + i ), KMOD_LCTRL );
+                }
+                test_key( SDLK_9, KMOD_NONE );
+            }
             if ( sample == 1 || sample == 6 )
             {
                 // Test the same row, column and adaptive modes from either starting order.
@@ -512,9 +767,19 @@ int drive_display( int replay, int preset, int audio )
                 case SDLK_6:
                 case SDLK_7:
                 case SDLK_8:
+                case SDLK_9:
+                case SDLK_0:
                     if ( !speed_test && !intro_bench && !replay )
                     {
-                        message( cycle_limit( pressed - SDLK_0 ) );
+                        int modifiers = event.key.keysym.mod;
+                        if ( pressed >= SDLK_1 && pressed <= SDLK_4 && (modifiers&(KMOD_SHIFT|KMOD_CTRL)) )
+                        {
+                            message( cycle_mip_width( pressed - SDLK_1, modifiers & KMOD_CTRL ) );
+                        }
+                        else
+                        {
+                            message( cycle_limit( pressed - SDLK_0 ) );
+                        }
                         reset_window( );
                         frame_interval = 0;
                     }
@@ -958,7 +1223,11 @@ int drive_display( int replay, int preset, int audio )
             failed = 1;
             break;
         }
-        if ( half_rows )
+        if ( (gpu_active || output) && !intro_number )
+        {
+            memset( screen->pixels, 253, screen->pitch * 200 );
+        }
+        else if ( half_rows )
         {
             for ( int y = 0; y < 200; y += 2 )
             {
@@ -1024,7 +1293,15 @@ int drive_display( int replay, int preset, int audio )
         SDL_UnlockSurface( screen );
         end_stage( OVERLAY, overlay );
         unsigned long present = begin_stage( );
-        SDL_UpdateRect( screen, 0, 0, 0, 0 );
+        if ( gpu_active )
+        {
+            present_direct( screen->pixels, screen->pitch, !!intro_number, sample );
+        }
+        else if ( !present_indexed( screen, !!intro_number ) )
+        {
+            failed = 1;
+            break;
+        }
         end_stage( PRESENT, present );
         finish_frame( (int)( position ), race.lap, !!(screen->flags&SDL_FULLSCREEN) );
         if ( test )
@@ -1057,18 +1334,38 @@ int drive_display( int replay, int preset, int audio )
                 puts( z_label( ) );
             }
 #endif
+            if ( check_mips && sample <= 3 )
+            {
+                failed |= mip_limit != (sample == 1 || sample == 2);
+                failed |= common_mip_width( ) != (sample == 2 ? 64 : 128);
+            }
+            if ( check_mips && sample >= 4 && sample <= 8 )
+            {
+                failed |= mip_limit != (sample == 8 ? 0 : 7);
+                for ( int i = 0; i < MIP_GROUPS; ++i )
+                {
+                    int original = i == MIP_CARS ? 64 : 128;
+                    failed |= mip_width[i] != (sample < 8 && i <= sample - 4 ? original / 2 : original);
+                }
+            }
             if ( sample >= 1 && sample <= 8 )
             {
                 int limited = sample <= 3 || sample == 6 || sample == 7;
-                // Check the key sequence from both the stock and Guard12 presets.
+                // Match the pressed keys relative to the selected starting preset.
                 int steps = sample == 1 || sample == 6 ? 1 : (sample == 2 ? 2 : 3);
-                int model = (initial_model+steps) % MODEL_MODES;
-                int threshold = initial_threshold == 12 ? 10 : 12;
-                failed |= limits.road != (limited ? 24 : 0) || limits.scenery != (limited ? 24 : 0);
-                failed |= limits.cars != (limited ? 32 : 0) || limits.threshold != (limited ? threshold : initial_threshold);
-                failed |= limits.model != (limited ? model : initial_model) || limits.hide_clouds != limited;
+                int model = (initial_limits.model+steps) % MODEL_MODES;
+                static const int next_distance[] = { [0] = 32, [32] = 24, [24] = 16, [16] = 12, [12] = 0 };
+                static const int next_range[] = { [0] = 24, [24] = 16, [16] = 12, [12] = 0 };
+                static const int next_threshold[] = { [32] = 24, [24] = 16, [16] = 12, [12] = 10, [10] = 8, [8] = 6, [6] = 32 };
+                int threshold = next_threshold[initial_limits.threshold];
+                failed |= limits.road != (limited ? next_range[initial_limits.road] : initial_limits.road);
+                failed |= limits.scenery != (limited ? next_range[initial_limits.scenery] : initial_limits.scenery);
+                failed |= limits.cars != (limited ? next_distance[initial_limits.cars] : initial_limits.cars);
+                failed |= limits.threshold != (limited ? threshold : initial_limits.threshold);
+                failed |= limits.model != (limited ? model : initial_limits.model);
+                failed |= limits.hide_clouds != (initial_limits.hide_clouds ^ limited);
                 int terrain_mode = sample == 1 || sample == 6 ? LAND_ROWS : (sample == 2 ? LAND_COLUMNS : LAND_ADAPT);
-                failed |= limits.light_uv != limited;
+                failed |= limits.light_uv != (initial_limits.light_uv ^ limited);
                 failed |= limits.terrain_mode != (limited ? terrain_mode : initial_terrain);
             }
             if ( sample == 23 || sample == 25 )
@@ -1224,6 +1521,7 @@ int drive_display( int replay, int preset, int audio )
         select_song( 0 );
         SDL_CloseAudio( );
     }
+    close_direct_display( );
     SDL_Quit( );
     if ( replay )
     {

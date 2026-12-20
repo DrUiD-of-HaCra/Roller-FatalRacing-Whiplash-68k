@@ -33,7 +33,21 @@ void remove_mapsels( )
     memset( num_textures, 0, sizeof( num_textures ) );
 }
 
-static const uint8_t *solid_tiles[1024];
+// Bit n records whether mip n contains no transparent palette entries.
+static uint8_t solid_levels[4884];
+
+// Check just the active rectangle of the interleaved atlas.
+static int opaque_tile( const uint8_t *tile, int side )
+{
+    for ( int y = 0; y < side; ++y )
+    {
+        if ( memchr( tile + y * 256, 0, side ) )
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
 
 // Record entirely opaque tiles for the branch-free texture loop.
 void setmapsel( uint8_t *pBase, int iIndex, int iMode, int iCount )
@@ -69,23 +83,7 @@ void setmapsel( uint8_t *pBase, int iIndex, int iMode, int iCount )
 
         // Store pointer in mapsel array
         mapsel[iBaseMapselIndex + i] = pTexturePointer;
-        if ( !iMode )
-        {
-            unsigned key = ( ( ( uintptr_t )pTexturePointer >> 6 ) ^ ( ( uintptr_t )pTexturePointer >> 14 ) ) & 1023;
-            int y = 0;
-            while ( y < 64 && !memchr( pTexturePointer + y * 256, 0, 64 ) )
-            {
-                ++y;
-            }
-            if ( y == 64 )
-            {
-                solid_tiles[key] = pTexturePointer;
-            }
-            else if ( solid_tiles[key] == pTexturePointer )
-            {
-                solid_tiles[key] = NULL;
-            }
-        }
+        solid_levels[iBaseMapselIndex + i] = !iMode && opaque_tile( pTexturePointer, 64 );
     }
 }
 

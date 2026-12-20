@@ -13,6 +13,7 @@ static unsigned car_surface( const tCarDesign *model, int driver, unsigned surfa
 }
 
 #include "CarSprites.inc"
+#include "PrepareMesh.inc"
 
 // Use the complete shell head-on. Exchange the hidden side for two wheels in side views.
 static const tCarDesign *reduced_car( int id, const float *center, const float *left, float distance )
@@ -110,7 +111,7 @@ static void dot( int x, int y, int color )
 {
     if ( x >= 0 && x < 320 && y >= 0 && y < 200 )
     {
-        pixels[y*320+x] = color;
+        effect_pixel( x, y, color, 0, 0 );
     }
 }
 
@@ -176,10 +177,9 @@ static void draw_marks( int section )
                     int depth = sample_depth( qa + j * ((qb-qa)/steps) );
                     for ( int k = x; k <= x + 1; ++k )
                     {
-                        if ( k >= 0 && k < 320 && y >= 0 && y < 200 && depth_passes( y * 320 + k, depth ) )
+                        if ( k >= 0 && k < 320 && y >= 0 && y < 200 && effect_visible( k, y, depth ) )
                         {
-                            pixels[y*320+k] = 8;
-                            store_depth( y * 320 + k, depth );
+                            effect_pixel( k, y, 8, depth, 1 );
                         }
                     }
                 }
@@ -297,7 +297,14 @@ static void prepare_car( struct PreparedCar *car, float progress, float lane )
             }
         }
         float z = view_depth( ground );
-        car->shadow.vertices[j] = project_depth( ground, z );
+        if ( !gpu_active || playing_intro )
+        {
+            car->shadow.vertices[j] = project_depth( ground, z );
+        }
+        else
+        {
+            memcpy( shadow_points[driver][j], ground, sizeof( ground ) );
+        }
         car->shadow_z[j] = z * 0.975f;
         if ( j == 0 || j == 3 )
         {
@@ -348,6 +355,20 @@ static void prepare_car( struct PreparedCar *car, float progress, float lane )
     {
         model = reduced_car( model_id, center, pose->basis[1], car->distance );
         car->reduced = model->byNumPols;
+    }
+    if ( gpu_active && !playing_intro && (car->reduced || !distant || car->near_body) && (detail&1) )
+    {
+        const tCarDesign *lod = model;
+        if ( rival && !car->airborne && car->distance >= 14000 && !limits.model )
+        {
+            lod = reduced_car( model_id, center, pose->basis[1], car->distance );
+        }
+        car->count = queue_body( driver, pose, center, model_id, lod );
+        if ( car->count )
+        {
+            car->near_body = 0;
+            return;
+        }
     }
     tPoint screen[88];
     float depth[88];

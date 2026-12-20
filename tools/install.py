@@ -136,15 +136,20 @@ def convert( files, out, helper ):
     (out / "intro6.gss").write_bytes( files["INTRO1.GSS" if demo else "INTRO6.GSS"] )
     if demo:
         (out / "READ.ME").write_bytes( files["READ.ME"] )
+    from mipmaps import generate
+    generate( out )
     if helper:
         music( files, out, helper )
     shutil.copyfile( base / "Track5Cars", out / "Track5Cars" )
-    (out / "Start").write_bytes( b"Stack 2097152\nTrack5Cars full lod=sprite far=12 terrain=front\n" )
+    for name in ("Start", "ROLLER Auto", "ROLLER Software", "ROLLER OpenGL"):
+        shutil.copyfile( base / name, out / name )
+        if name != "Start":
+            shutil.copyfile( base / (name + ".info"), out / (name + ".info") )
     (out / "SDL-README.txt").write_text(
-        "Install SDL12RTG.library 1.6 in LIBS: before playing.\n"
-        "https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/tag/1.2.14-shared-r5\n"
+        "Use the SDL12RTG.library from the RC2 Libs drawer in LIBS:.\n"
+        "SDL12RTG.library 1.10 with MiniGL support is required for RC2.\n"
         "Quit SDL clients first. Reboot if an older library stays resident.\n"
-        "Check with Version LIBS:SDL12RTG.library FILE in AmigaShell.\n",
+        "Run Execute Start or double-click a ROLLER icon. MiniGL is optional.\n",
         encoding = "ascii" )
 
 # Refuse to merge with old installations or redistribute converted content.
@@ -173,7 +178,7 @@ def main( ):
         shutil.rmtree( stage, ignore_errors = True )
         raise
     print( "Local installation ready. Do not redistribute:", target )
-    print( "Amiga requirement: LIBS:SDL12RTG.library 1.6 (see SDL-README.txt)" )
+    print( "Amiga requirement: LIBS:SDL12RTG.library 1.10 (RC2 build) (see SDL-README.txt)" )
 
 if __name__ == "__main__":
     try:
