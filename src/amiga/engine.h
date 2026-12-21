@@ -2,7 +2,9 @@
 #include <stdio.h>
 
 #include "Music.inc"
+#include "ExtraSounds.inc"
 
+static volatile int effects_level = 4, music_level = 4;
 static Uint8 engine[2164];
 static Uint8 impact[26820];
 static Uint8 start_call[START_SAMPLE_BYTES], skid[1474], landing[6732];
@@ -67,8 +69,9 @@ static void effects_frame( void )
             skid_phase = 0;
         }
     }
-    last_left = left;
-    last_right = right;
+    rival_frame( &left, &right );
+    last_left = left > 127 ? 127 : left < -128 ? -128 : left;
+    last_right = right > 127 ? 127 : right < -128 ? -128 : right;
 }
 
 // Fill an AHI signed stereo buffer, interpolating the original mono effects.
@@ -95,6 +98,8 @@ static void mix( void *unused, Uint8 *buffer, int length )
             right = (right+last_right) / 2;
         }
         second_frame ^= 1;
+        left = left * effects_level / 4;
+        right = right * effects_level / 4;
         if ( menu_audio )
         {
             left = 0;
@@ -118,8 +123,13 @@ static void mix( void *unused, Uint8 *buffer, int length )
             {
                 song_pos = 0;
             }
-            left = menu_audio ? l : (left+l) / 2;
-            right = menu_audio ? r : (right+r) / 2;
+            if ( music_level )
+            {
+                l = l * music_level / 4;
+                r = r * music_level / 4;
+                left = menu_audio || !effects_level ? l : (left+l) / 2;
+                right = menu_audio || !effects_level ? r : (right+r) / 2;
+            }
         }
         out[i] = left;
         out[i+1] = right;
@@ -130,6 +140,7 @@ static void mix( void *unused, Uint8 *buffer, int length )
 // Open the audio device with signed 8-bit stereo and start the engine.
 static int start_engine( void )
 {
+    load_extra_sounds( );
     SDL_AudioSpec spec = { 0 };
     spec.freq = 22050;
     spec.format = AUDIO_S8;

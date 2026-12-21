@@ -6,7 +6,7 @@ static int saved_options = 63;
 
 struct RaceMenu
 {
-    int open, row, track, model, grid, mode, quality, music;
+    int open, row, track, model, grid, mode, quality, music, effects, score;
 };
 
 // Center a string drawn with the original indexed DOS fonts.
@@ -63,7 +63,7 @@ static int menu_input( struct RaceMenu *menu, SDLKey key )
 {
     if ( key == SDLK_UP || key == SDLK_DOWN )
     {
-        menu->row = (menu->row + (key == SDLK_UP ? 5 : 1)) % 6;
+        menu->row = (menu->row + (key == SDLK_UP ? 7 : 1)) % 8;
     }
     if ( key == SDLK_LEFT || key == SDLK_RIGHT )
     {
@@ -81,20 +81,30 @@ static int menu_input( struct RaceMenu *menu, SDLKey key )
                 menu->model = (menu->model+direction+MODELS) % MODELS;
                 break;
             case 2:
+                if ( menu->mode == MODE_COUNT || menu->mode == 4 )
+                {
+                    break;
+                }
                 if ( direction > 0 )
                 {
-                    menu->grid = menu->grid == 5 ? 8 : menu->grid == 8 ? 16 : 5;
+                    menu->grid = menu->grid == 2 ? 5 : menu->grid == 5 ? 8 : menu->grid == 8 ? 16 : 2;
                 }
                 else
                 {
-                    menu->grid = menu->grid == 5 ? 16 : menu->grid == 16 ? 8 : 5;
+                    menu->grid = menu->grid == 2 ? 16 : menu->grid == 5 ? 2 : menu->grid == 16 ? 8 : 5;
                 }
                 break;
             case 3:
-                menu->mode = (menu->mode+direction+MODE_COUNT) % MODE_COUNT;
+                menu->mode = (menu->mode+direction+MODE_COUNT+1) % (MODE_COUNT+1);
                 break;
             case 4:
                 menu->quality = (menu->quality+direction+5) % 5;
+                break;
+            case 6:
+                menu->effects = (menu->effects+direction+5) % 5;
+                break;
+            case 7:
+                menu->score = (menu->score+direction+5) % 5;
                 break;
             case 5:
                 menu->music ^= 1;
@@ -104,55 +114,67 @@ static int menu_input( struct RaceMenu *menu, SDLKey key )
     return key == SDLK_RETURN || key == SDLK_KP_ENTER;
 }
 
+#include "Preview.inc"
+
 // Draw the quick race panel over the last rendered scene.
 static void race_menu( SDL_Surface *screen, const struct RaceMenu *menu )
 {
-    for ( int y = 16; y < 186; ++y )
+    for ( int y = 6; y < 195; ++y )
     {
-        unsigned char *dst = (unsigned char *)screen->pixels + y*screen->pitch;
-        memset( dst + 14, y == 16 || y == 185 ? 0xe7 : 0x70, 292 );
-        int top = 74 + 15 * menu->row;
-        if ( y >= top && y < top + 14 )
+        unsigned char *dst = (unsigned char *)screen->pixels + y * screen->pitch;
+        memset( dst + 9, y == 6 || y == 194 ? 0xe7 : 0x70, 302 );
+        int top = 69 + 13 * menu->row;
+        if ( y >= top && y < top + 13 )
         {
-            memset( dst + 39, 0x91, 242 );
-            memset( dst + 39, 0xe7, 4 );
-            memset( dst + 277, 0xe7, 4 );
+            memset( dst + 22, 0x91, 276 );
+            memset( dst + 22, 0xe7, 4 );
+            memset( dst + 294, 0xe7, 4 );
         }
     }
-    game_title( screen, 20, "FATAL RACING", 1 );
-    const struct PanelSprite *icon = car_icons + menu->model;
-    for ( int y = 0; y < icon->h; ++y )
+    int id = menu->mode >= 1 && menu->mode <= 3 && menu->mode != MODE_COUNT ?
+             (menu->mode-1)*8 + 1 : menu->track;
+    if ( menu->mode != 4 )
     {
-        unsigned char *dst = (unsigned char *)screen->pixels + (51+y)*screen->pitch + (320-icon->w)/2;
-        for ( int x = 0; x < icon->w; ++x )
-        {
-            unsigned c = icon->data[y*icon->w+x];
-            if ( c )
-            {
-                dst[x] = c;
-            }
-        }
+        circuit_preview( screen, id );
+        team_preview( screen, menu->model, 160, 30 );
+    }
+    game_title( screen, 13, "RACE SETUP", 0 );
+    if ( menu->row == 1 && menu->mode != 4 )
+    {
+        team_preview( screen, (menu->model+7)%8, 102, 30 );
+        team_preview( screen, (menu->model+1)%8, 218, 30 );
+    }
+    if ( menu->mode == MODE_COUNT && records.best[id-1] )
+    {
+        unsigned best = records.best[id-1];
+        char record[40];
+        snprintf( record, sizeof( record ), " RECORD %u.%03u %s ", best / 1000, best % 1000, models[records.model[id-1]] );
+        label( screen, 84, 57, record );
     }
     static const char *modes[] = { RACE_LABEL, "CUP 1", "CUP 2", "CUP 3", "RESUME CUP" };
     static const char *quality[] = { "FULL", "SHORT", "DOUBLE", "DOUBLE SHORT", "SPRINT" };
     char line[48];
-    if ( menu->mode )
+    if ( menu->mode && menu->mode != MODE_COUNT )
     {
-        game_title( screen, 78, menu->mode == 4 ? "SAVED FIELD" : "EIGHT ROUNDS", 0 );
+        game_title( screen, 71, menu->mode == 4 ? "SAVED FIELD" : "EIGHT ROUNDS", 0 );
     }
     else
     {
         snprintf( line, sizeof( line ), "TRACK  %02d", menu->track );
-        game_title( screen, 78, line, 0 );
+        game_title( screen, 71, line, 0 );
     }
     snprintf( line, sizeof( line ), "TEAM  %s", models[menu->model] );
-    game_title( screen, 93, menu->mode == 4 ? "SAVED TEAM" : line, 0 );
+    game_title( screen, 84, menu->mode == 4 ? "SAVED TEAM" : line, 0 );
     snprintf( line, sizeof( line ), "GRID  %d CARS", menu->grid );
-    game_title( screen, 108, menu->mode == 4 ? "SAVED GRID" : line, 0 );
-    game_title( screen, 123, modes[menu->mode], 0 );
-    game_title( screen, 138, quality[menu->quality], 0 );
-    game_title( screen, 153, menu->music ? "MUSIC ON" : "MUSIC OFF", 0 );
-    label( screen, 67, 171, " ARROWS SELECT   ENTER START   ESC BACK " );
+    game_title( screen, 97, menu->mode == MODE_COUNT ? "SOLO" : menu->mode == 4 ? "SAVED GRID" : line, 0 );
+    game_title( screen, 110, menu->mode == MODE_COUNT ? "TIME TRIAL" : modes[menu->mode], 0 );
+    game_title( screen, 123, quality[menu->quality], 0 );
+    game_title( screen, 136, menu->music ? "MUSIC ON" : "MUSIC OFF", 0 );
+    snprintf( line, sizeof( line ), "EFFECTS  %d", menu->effects * 25 );
+    game_title( screen, 149, line, 0 );
+    snprintf( line, sizeof( line ), "MUSIC LEVEL  %d", menu->score * 25 );
+    game_title( screen, 162, line, 0 );
+    label( screen, 26, 181, " S OR YELLOW VIDEO   TAB RECORDS   ENTER START   ESC BACK " );
 }
 
 // Apply one of the four standard combinations or the shorter Sprint view.
@@ -165,9 +187,12 @@ static void set_quality( int quality )
 // Read a validated menu snapshot without resuming a cup implicitly.
 static void load_settings( void )
 {
-    unsigned v[7];
-    if ( get_record( tour_check ? "qaTour.cfg" : "Tour.cfg", v, sizeof( v ) ) && v[0] == 1 && v[1] < MODELS &&
-         valid_grid( v[2] ) && v[3] <= 4 && v[4] <= 1 && v[5] < 64 && v[6] <= 1 )
+    unsigned v[9] = { 0 };
+    const char *path = tour_check ? "qaTour.cfg" : "Tour.cfg";
+    int current = get_record( path, v, sizeof( v ) ) && v[0] == 2 && v[7] <= 4 && v[8] <= 4;
+    int legacy = !current && get_record( path, v, sizeof( unsigned ) * 7 ) && v[0] == 1;
+    if ( (current || legacy) && v[1] < MODELS &&
+         (v[2] == 1 || valid_grid( v[2] )) && v[3] <= 4 && v[4] <= 1 && v[5] < 64 && v[6] <= 1 )
     {
         selected_model = v[1];
         numcars = v[2];
@@ -175,13 +200,19 @@ static void load_settings( void )
         music_enabled = v[4];
         saved_options = v[5];
         roof_uv = v[6];
+        if ( current )
+        {
+            effects_level = v[7];
+            music_level = v[8];
+        }
     }
 }
 
 // Store graphics, team, opponents and sound for the next desktop launch.
 static int save_settings( int options )
 {
-    unsigned v[] = { 1, selected_model, numcars, half_rows * 2 + short_view, music_enabled, options, roof_uv };
+    unsigned v[] = { 2, selected_model, numcars, half_rows * 2 + short_view, music_enabled,
+                     options, roof_uv, effects_level, music_level };
     return put_record( tour_check ? "qaTour.cfg" : "Tour.cfg", v, sizeof( v ) );
 }
 
@@ -190,7 +221,7 @@ static int apply_menu( struct RaceMenu *menu )
 {
     struct Cup state = { 0 };
     int id = menu->track;
-    if ( menu->mode )
+    if ( menu->mode && menu->mode != MODE_COUNT )
     {
         state = read_cup( tour_check ? "qaTourA.sav" : "TourA.sav", tour_check ? "qaTourB.sav" : "TourB.sav" );
         if ( menu->mode == 4 )
@@ -214,10 +245,12 @@ static int apply_menu( struct RaceMenu *menu )
     }
     playback = 0;
     cup = state;
-    selected_model = menu->mode ? state.model : menu->model;
-    numcars = menu->mode ? state.grid : menu->grid;
+    selected_model = state.series ? state.model : menu->model;
+    numcars = menu->mode == MODE_COUNT ? 1 : state.series ? state.grid : menu->grid;
     set_quality( menu->quality );
     music_enabled = menu->music;
+    effects_level = menu->effects;
+    music_level = menu->score;
     menu->open = 0;
     return 1;
 }

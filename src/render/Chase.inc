@@ -12,6 +12,24 @@ void chase_reset( void )
     initialized = 0;
 }
 
+// Restore the exact previous camera when the rear-view key is released.
+void chase_rear( int active )
+{
+    static int saved = -1;
+    if ( active && saved < 0 )
+    {
+        saved = close_view;
+        close_view = 3;
+        chase_reset( );
+    }
+    else if ( !active && saved >= 0 )
+    {
+        close_view = saved;
+        saved = -1;
+        chase_reset( );
+    }
+}
+
 // Cycle through the two chase distances and both onboard views.
 void chase_toggle( void )
 {

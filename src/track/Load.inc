@@ -161,6 +161,8 @@ static int bank_name( char *dest, const char *src )
     return len > 4 && !strcmp( dest + len - 4, ".drh" );
 }
 
+#include "Ramps.inc"
+
 // Read road sections and material references before committing a track switch.
 static int parse_track( char *text, char *tex, char *bld )
 {
@@ -245,7 +247,8 @@ static int parse_track( char *text, char *tex, char *bld )
             return 0;
         }
     }
-    int reading_ads = 1, reading_backs = 0;
+    pending_count = 0;
+    int reading_ads = 1, reading_backs = 0, reading_ramps = 0;
     int backs[256] = { 0 };
     while ( (line = strtok( NULL, "\r\n" )) != NULL )
     {
@@ -279,12 +282,21 @@ static int parse_track( char *text, char *tex, char *bld )
                 backs[index] = (int)( field( &line, &ok ) );
             }
         }
+        else if ( reading_ramps )
+        {
+            reading_ramps = parse_ramp( line, n );
+            if ( reading_ramps < 0 )
+            {
+                return 0;
+            }
+        }
         else if ( reading_ads )
         {
             int id = (int)( field( &line, &ok ) );
             if ( id < 0 || id >= MAX_SECTIONS || !ok )
             {
                 reading_ads = 0;
+                reading_ramps = 1;
             }
             else
             {
@@ -624,6 +636,7 @@ int change_track( int number )
         }
     }
     make_course( );
+    bind_ramps( );
     track_error[0] = 0;
     return 1;
 }

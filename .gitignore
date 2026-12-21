@@ -98,3 +98,15 @@
 !/src/render/PrepareMesh.inc
 !/tools/icons.py
 !/tools/mipmaps.py
+!/src/amiga/Pad.inc
+!/src/amiga/ExtraSounds.inc
+!/src/amiga/RaceSound.inc
+!/src/game/Trials.inc
+!/src/ui/Preview.inc
+!/src/track/Outline.inc
+!/src/track/Ramps.inc
+!/src/checks/SoloTests.inc
+!/src/checks/PadTests.inc
+!/src/checks/RampTests.inc
+!/src/ui/Video.inc
+!/src/checks/VideoTests.inc

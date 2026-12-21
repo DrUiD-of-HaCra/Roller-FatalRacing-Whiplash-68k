@@ -1,4 +1,4 @@
-"""Build the ROLLER track 5 demo with software and optional OpenGL."""
+"""Build a local ROLLER edition with software and optional OpenGL."""
 
 from pathlib import Path
 import argparse
@@ -15,6 +15,8 @@ units = (
 
 # Keep the renderer and ROLLER model tables on the same aligned ABI.
 def build( edition, cc, sdk, renderer ):
+    if not (root / "data" / (edition + ".json")).is_file( ):
+        raise SystemExit( f"Missing data/{edition}.json. The full edition requires a local retail manifest." )
     out = root / "build" / edition
     if renderer != "normal":
         out = out / renderer
@@ -54,7 +56,7 @@ def main( ):
     parser = argparse.ArgumentParser( description = __doc__ )
     parser.add_argument( "--sdk", type = Path, default = root / "SDK", help = "SDL12-RTG SDK with MiniGL support" )
     parser.add_argument( "--cc", default = "m68k-amigaos-gcc" )
-    parser.add_argument( "--edition", choices = ("demo",), default = "demo" )
+    parser.add_argument( "--edition", choices = ("demo", "full"), default = "demo" )
     parser.add_argument( "--renderer", choices = ("normal", "stats", "noz", "hybrid", "z16"), default = "normal" )
     args = parser.parse_args( )
     sdk = args.sdk.resolve( )
@@ -62,7 +64,7 @@ def main( ):
         sdk = sdk / "SDK"
     for name in ("include/SDL/SDL.h", "lib/libSDL12RTG.a", "lib/libGL.a"):
         if not (sdk / name).is_file( ):
-            parser.error( f"Missing {sdk / name}. Pass --sdk with the RC2 SDL12-RTG SDK" )
+            parser.error( f"Missing {sdk / name}. Pass --sdk with the SDL12-RTG SDK from the RC6 release" )
     build( args.edition, args.cc, sdk, args.renderer )
 
 if __name__ == "__main__":

@@ -1,3 +1,9 @@
+// ROLLER time trials run five laps with a single competitor.
+static int lap_limit( void )
+{
+    return numcars == 1 ? 5 : 3;
+}
+
 // Locate the service strip under the car, including tracks with a central strip.
 static int pit_strip( int s, float lane )
 {
@@ -10,7 +16,7 @@ static int pit_strip( int s, float lane )
 static void finish_crossing( struct Race *race, int driver, float before, float after, float dt )
 {
     float length = course[sections].distance;
-    float goal = 3 * length;
+    float goal = lap_limit( ) * length;
     float line = (1+race->crossed[driver]) * length;
     if ( after >= line && before < line && !race->finish[driver] )
     {
@@ -67,6 +73,7 @@ static void race_tick( struct Race *race, float dt, int throttle, int brake, int
         race->countdown = fmaxf( 0, race->countdown - dt );
         return;
     }
+    advance_ramps( (int)( dt * 1000 + 0.5f ) );
     race->elapsed += dt;
     if ( !race->disabled && race->motor.car.fHealth <= 0 )
     {
@@ -218,7 +225,7 @@ static void race_tick( struct Race *race, float dt, int throttle, int brake, int
     {
         race->rank = place_of( race, 0 );
         race->complete = 1;
-        race->lap = 3;
+        race->lap = lap_limit( );
     }
     int hit = 0;
     for ( int i = 0; i < numcars - 1; ++i )

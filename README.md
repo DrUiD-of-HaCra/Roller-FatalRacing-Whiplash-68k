@@ -1,15 +1,35 @@
-# ROLLER for Amiga · Demo RC2
+# ROLLER for Amiga · Demo RC6
 
-Race on **track 5** with **5, 8 or 16 cars**. The same Amiga executable runs the software renderer and experimental OpenGL. This is an independent AmigaOS 3.x port of [ROLLER](https://github.com/FatalDecomp/ROLLER) for *Fatal Racing*, released in North America as *Whiplash*. Amiga port by DrUiD / HaCra.
+Race on **track 5** with **2, 5, 8 or 16 cars**. The same Amiga executable runs the software renderer and experimental OpenGL. This is an independent AmigaOS 3.x port of [ROLLER](https://github.com/FatalDecomp/ROLLER) for *Fatal Racing*, released in North America as *Whiplash*. Amiga port by DrUiD / HaCra.
 
-[Download RC2](https://github.com/DrUiD-of-HaCra/Roller-FatalRacing-Whiplash-68k/releases/tag/demo-rc2) · [Installation](#installation) · [Controls](#controls) · [Tests](#tests-and-limitations) · [Build](#build-on-a-pc)
+[Download Demo RC6](https://github.com/DrUiD-of-HaCra/Roller-FatalRacing-Whiplash-68k/releases/tag/demo-rc6) · [Installation](#installation) · [Controls](#controls) · [Tests](#tests-and-limitations) · [Build](#build-on-a-pc)
+
+## What's new since RC2
+
+This single-player release includes the Amiga executable, importer and matching SDL SDK. Supply the original US Whiplash demo and import it into a new directory. Older installations lack the additional engine, gearshift and race samples.
+
+The Workbench launchers open Race Setup directly. Press F10 during play for a circuit outline, team preview, grid, mode and sound levels. Choose Time Trial for five solo laps. Tab in the menu shows the best clean laps. Recovery invalidates the current lap. Playback and practice are excluded from the records.
+
+| Control | Action |
+| --- | --- |
+| Q / E / A | Shift down / up / return to automatic |
+| Hold V / Backspace | Look back / recover the car |
+| K | Save settings outside the menu |
+| [ and ] | Select one of four local replay slots |
+| N / J | Save to the selected slot / play it |
+| Tab / period / Home during playback | Pause or resume / advance 10 ms while paused / restart |
+| D while paused in a replay | Take over the car for practice. Save separately with N. |
+
+The first usable SDL joystick is opened at startup. Left and right steer. Up or red accelerates, down or blue brakes. On CD32 pads, Play opens the menu, green cycles cameras, yellow recovers and the shoulders shift gears. In menus use directions, red to start, blue to go back and green for records. Blue also opens setup from the intro. The controller tests simulate button states. Physical CD32 hardware still needs testing.
+
+Collision, jump and AI behaviour still need comparison with DOS. The menu is adapted for Amiga. Network play and split screen are out of scope for this build.
 
 ## Installation
 
 Use a **68060 with FPU**, RTG and AHI unit 0. OpenGL requires MiniGL 29.1 or later and a compatible 3D driver. The Software launcher also works without MiniGL.
 
 1. Extract the **ROLLER-Demo.zip** or **ROLLER-Demo.lha** release asset on a PC. GitHub's automatic source download requires a separate build.
-2. Open a terminal inside ROLLER-Demo. Use Python 3.10 or later and the original US Whiplash demo. Choose a new output directory even if you have RC1. RC2 generates extra texture files at import time.
+2. Open a terminal inside ROLLER-Demo. Use Python 3.10 or later and the original US Whiplash demo. Choose a new output directory. RC6 imports additional sound effects.
 
 ~~~text
 python build/demo/install.py --source whipdemo.zip --out FatalDemo
@@ -33,6 +53,20 @@ python build/demo/install.py --download --out FatalDemo
 
 **Optional music** requires NumPy and a local helper built from `tools/Music.cpp` with libADLMIDI. Add `--music Music.exe` to either import command. Sound effects work without music.
 
+## Video Options in RC6
+
+Press **S** or the yellow CD32 button in Race Setup. During a race, open setup with **F10** or **Play** first. Select a row with up/down, change with left/right and switch tabs with Tab or green. Mouse clicks toggle boxes, drag sliders and select tabs. Enter or red applies and saves all three pages to Video.cfg. Escape or blue discards the draft. Close setup with F10 to resume the same race.
+
+| Page | Settings |
+| --- | --- |
+| Display | Resolution, fullscreen, view preset, depth, terrain, light UV, roof UV, clouds, renderer |
+| Detail | Left and right walls, road textures, cars, car textures, scenery, three visibility distances |
+| Textures | Distant car models, LOD distance, mip depth, global cap and four individual texture caps, profiler |
+
+The header shows the current renderer. Change Renderer on Display during a race. Auto tries OpenGL and falls back to software on initialization failure. Software forces CPU rendering. OpenGL requires MiniGL. The header identifies QuarkTex NG when the loaded library reports it. The launcher's renderer argument takes precedence at startup. Starting without a renderer argument restores the saved selection. MiniGL uses its own texture and depth handling. The page labels CPU raster settings when using OpenGL. The global cap shows CUSTOM when individual limits differ. Reducing the mip depth can raise the minimum texture widths. Changing a cap can enable mipmapping.
+
+Normal launches restore Video.cfg before opening the display. An explicit command line size overrides the saved size and window mode. K outside the menu also saves live video settings. Rename Video.cfg to reset video overrides. Benchmark runs use command line options. Run `Track5Cars videocheck opengl` from a test installation to exercise three mode changes and a cancelled edit. This test writes qaVideo.cfg and three BMP files.
+
 ## Video and texture settings
 
 The launchers start at 320×200. For a different mode use AmigaShell. These examples use bare renderer defaults. To keep the icon preset at a different resolution, append `640` or `800` to the Track5Cars line in a copy of the launcher.
@@ -54,7 +88,9 @@ Track5Cars full software mip=7 mipbg=32 mipwalls=64 miproad=128 mipcars=64 lod=s
 
 ## Tests and limitations
 
-WinUAE tests covered the track 5 grid with 16 cars at all three resolutions in Software, QuarkTex and separate Wazp3D sessions. Auto fell back to the CPU when MiniGL was missing. The launch icons were read with icon.library. These checks cover loading and short runs. Real 68060 and graphics card testing is still needed.
+RC6 was tested in WinUAE with the software renderer and QuarkTex NG. The tests cover the menu, mode changes, a short solo replay and record storage. In WinUAE, turn off compiled FPU if replays drift. CPU JIT can stay enabled.
+
+Earlier RC2 tests covered the track 5 grid with 16 cars at all three resolutions in Software, QuarkTex and separate Wazp3D sessions. Auto fell back to the CPU when MiniGL was missing. The launch icons were read with icon.library. These checks cover loading and short runs. Real 68060 and graphics card testing is still needed.
 
 * With Wazp3D, a sequence of launches stalled at 640×400. Start a fresh session or select Software if this happens. Auto handles an error returned by the driver. It cannot recover from a driver hang.
 * A software depth test with JIT and compiled FPU enabled found 40 differing depth values in 768,000 comparisons. All pixel colours matched. The same test passed with compiled FPU disabled and on the non-JIT 68060 profile. Use the latter for regression tests.
@@ -70,7 +106,7 @@ Track5Cars racebench grid16 full auto 320
 
 ## Build on a PC
 
-Use Python 3.10+ and the m68k-amigaos GCC toolchain with the nix20 runtime on PATH. The unpacked release includes the matching SDK, SDL12-RTG sources, import libraries and runtime. In that directory run `python build.py`. In a Git checkout point the build at the unpacked release, for example `python build.py --sdk ../ROLLER-Demo`. The output is in `build/demo`. Then follow the import steps above.
+The public build target is the track 5 demo. The full target requires a separate retail manifest and game files. Use Python 3.10+ and the m68k-amigaos GCC toolchain with the nix20 runtime on PATH. The unpacked release includes the matching SDK, SDL12-RTG sources, import libraries and runtime. In that directory run `python build.py`. In a Git checkout point the build at the unpacked release, for example `python build.py --sdk ../ROLLER-Demo`. The output is in `build/demo`. Then follow the import steps above.
 
 ## Controls
 

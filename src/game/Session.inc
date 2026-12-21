@@ -1,9 +1,12 @@
 // Start the interactive countdown and place each opponent on the grid.
 static void start_grid( struct Race *race, int replay )
 {
+    reset_ramps( );
+    trial_invalid = 0;
     tape_begin( );
     counted = 0;
     restart( race );
+    motor_shift( &race->motor, 0, 0 );
     clear_marks( );
     race->countdown = replay ? 0 : 3;
 }
@@ -105,10 +108,14 @@ static void hud( SDL_Surface *screen, const struct Race *race )
         panel_block( screen, 23, x - 13, 12 );
     }
     panel_block( screen, digit, x, 12 );
-    snprintf( line, sizeof( line ), " LAP %d/3  TIME %.2f  LAST %.2f  BEST %.2f ",
-              race->lap, race->time, race->last, race->best );
+    snprintf( line, sizeof( line ), " LAP %d/%d  TIME %.2f  LAST %.2f  BEST %.2f ",
+              race->lap, lap_limit( ), race->time, race->last, race->best );
     label( screen, 2, 3, line );
     instruments( screen, car );
+    if ( manual )
+    {
+        label( screen, 266, 120, " MANUAL " );
+    }
     snprintf( line, sizeof( line ), " CARS %d ", race->lives );
     label( screen, 2, 51, line );
     if ( race->lives <= 0 )
@@ -140,7 +147,14 @@ static void hud( SDL_Surface *screen, const struct Race *race )
     {
         int count = (int)( ceilf( race->countdown ) );
         static const char *names[] = { "AUTO", "DESILVA", "PULSE", "GLOBAL", "MILLION", "MISSION", "ZIZIN", "REISE" };
-        snprintf( line, sizeof( line ), " F7 %s   F8 %d CARS ", names[selected_model], numcars );
+        if ( numcars == 1 )
+        {
+            snprintf( line, sizeof( line ), " F7 %s   SOLO ", names[selected_model] );
+        }
+        else
+        {
+            snprintf( line, sizeof( line ), " F7 %s   F8 %d CARS ", names[selected_model], numcars );
+        }
         label( screen, 110, 75, line );
         snprintf( line, sizeof( line ), " START IN %d ", count );
         label( screen, 136, 65, line );

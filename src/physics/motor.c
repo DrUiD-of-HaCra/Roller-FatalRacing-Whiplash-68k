@@ -14,7 +14,8 @@ static tStoreEngine StoreEngines[14];
 static float eng_chg_revs[168];
 static const int player1_car = 0, player2_car = -1;
 static const int DriveView[2] = { 1, 1 };
-static const int race_started = 1, human_control[GRID_SIZE] = { 1 };
+static const int race_started = 1;
+static int human_control[GRID_SIZE] = { 1 };
 static const int cheat_control = 0, textures_off = 0, g_bAINoCheatStart = 0;
 #include <string.h>
 #include <stdbool.h>
@@ -52,6 +53,21 @@ void motor_land( struct Motor *motor, float bank, float elevation, float impact 
 }
 
 #include "motor_source.inc"
+
+// Apply one manual shift through the ROLLER engine curves before the next driving tick.
+void motor_shift( struct Motor *motor, int manual, int direction )
+{
+    human_control[0] = manual ? 2 : 1;
+    tCar *car = &motor->car;
+    int model = car->byCarDesignIdx;
+    int gear = (signed char)car->byGearAyMax;
+    int next = gear + direction;
+    if ( manual && direction && gear >= 0 && next >= 0 && next < CarEngines.engines[model].iNumGears )
+    {
+        car->fPower = (float)change_gear( gear, next, car, model );
+        car->byGearAyMax = next;
+    }
+}
 
 // Initialize the engine tables once and synchronize speed after a collision.
 void motor_set_speed( struct Motor *motor, float speed )
@@ -206,6 +222,7 @@ float motor_advance( struct Motor *motor, float dt, int throttle, int brake,
     motor->yaw_step = 0;
     double remaining = dt * 36.0;
     float distance = 0;
+    float old_gravity = localdata[0].gravity.fX;
     localdata[0].gravity.fX = gravity;
     while ( remaining > 0 )
     {
@@ -247,7 +264,7 @@ float motor_advance( struct Motor *motor, float dt, int throttle, int brake,
             grip_tick( motor, motor->yaw_step - previous );
         }
     }
-    localdata[0].gravity.fX = 0;
+    localdata[0].gravity.fX = old_gravity;
     *speed = car->fFinalSpeed * 36;
     return distance;
 }
@@ -353,6 +370,16 @@ int drive_rival( struct TrafficCar *grid, int driver, float length, float time, 
             for ( int i = 0; i < numcars; ++i )
             {
                 int section = grid[i].section;
+                // Refresh the AI frame when an animated road section has moved.
+                tData *surface = &localdata[section];
+                surface->gravity.fX = course[section].gravity;
+                for ( int axis = 0; axis < 3; ++axis )
+                {
+                    surface->pointAy[axis].fX = lines[section].forward[axis];
+                }
+                surface->pointAy[3].fX = -lines[section].center[0];
+                surface->pointAy[3].fY = -lines[section].center[1];
+                surface->pointAy[3].fZ = -lines[section].center[2];
                 Car[i].byLives = grid[i].health > 0;
                 Car[i].iControlType = grid[i].clear ? 0 : 3;
                 Car[i].pos.fX = grid[i].distance - course[section].distance - localdata[section].fTrackHalfLength;

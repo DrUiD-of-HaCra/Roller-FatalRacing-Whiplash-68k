@@ -21,7 +21,9 @@ archive_hash = "eca6da4f64b97a400016ec8bd43fba713dcd237274d58f167d93e4149528414c
 url = "https://archive.org/download/WhiplashDemo/whipdemo.zip"
 cars = "XAUTO XDESILVA XPULSE XGLOBAL XMILLION XMISSION XZIZIN XREISE".split( )
 banks = {"PANEL2.BM": 34, "FONT3.BM": 26, "FONT6.BM": 36, "PANCAR1.BM": 8}
-samples = {"ENGINE": "engine", "BASH": "impact", "GO": "go", "SKID1": "skid1", "LANDSKID": "landskid"}
+samples = {"ENGINE": "engine", "BASH": "impact", "GO": "go", "SKID1": "skid1", "LANDSKID": "landskid",
+           "ENGINE2": "engine2", "GRSHIFT": "grshift", "NEWLAP": "newlap", "PITIN": "pitin",
+           "EXPLO": "explo", "FIXED": "fixed", "FINAL1": "final1"}
 
 # Validate input before decoding any game file.
 def read_files( args ):
@@ -146,8 +148,8 @@ def convert( files, out, helper ):
         if name != "Start":
             shutil.copyfile( base / (name + ".info"), out / (name + ".info") )
     (out / "SDL-README.txt").write_text(
-        "Use the SDL12RTG.library from the RC2 Libs drawer in LIBS:.\n"
-        "SDL12RTG.library 1.10 with MiniGL support is required for RC2.\n"
+        "Use the SDL12RTG.library from the RC6 Libs drawer in LIBS:.\n"
+        "SDL12RTG.library 1.10 with MiniGL support is required for RC6.\n"
         "Quit SDL clients first. Reboot if an older library stays resident.\n"
         "Run Execute Start or double-click a ROLLER icon. MiniGL is optional.\n",
         encoding = "ascii" )
@@ -178,7 +180,7 @@ def main( ):
         shutil.rmtree( stage, ignore_errors = True )
         raise
     print( "Local installation ready. Do not redistribute:", target )
-    print( "Amiga requirement: LIBS:SDL12RTG.library 1.10 (RC2 build) (see SDL-README.txt)" )
+    print( "Amiga requirement: LIBS:SDL12RTG.library 1.10 (see SDL-README.txt)" )
 
 if __name__ == "__main__":
     try:

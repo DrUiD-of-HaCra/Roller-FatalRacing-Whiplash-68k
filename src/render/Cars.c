@@ -1040,10 +1040,12 @@ static int benchmark( void )
 }
 
 #include "Load.inc"
+#include "Outline.inc"
 #ifndef NO_ZBUFFER
 #include "DepthTest.inc"
 #endif
 #include "Intro.inc"
 #include "BodyViews.inc"
 
+#include "RampTests.inc"
 #include "Main.inc"

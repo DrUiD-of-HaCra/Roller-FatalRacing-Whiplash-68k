@@ -90,6 +90,9 @@ int check_motion( void );
 // Run a complete race and check positions and service.
 int test_session( void );
 
+// Verify the solo race control path.
+int check_solo( void );
+
 // Reset the chase camera history.
 void chase_reset( void );
 
@@ -105,6 +108,9 @@ void chase_interval( float seconds );
 // Cycle the two chase distances and both onboard views.
 void chase_toggle( void );
 
+// Temporarily look back while the driver holds the rear-view key.
+void chase_rear( int active );
+
 // Render the recorded car and camera poses on TRACK5.
 const unsigned char *intro_frame( int frame, int options, int *section );
 
@@ -119,5 +125,16 @@ static inline int bench_frame( int sample, int stride )
 {
     return sample < BENCH_WARM ? 1 + sample * 333 : stride / 2 + (sample-BENCH_WARM) * stride;
 }
+
+
+// Return a scaled route for the track selector.
+int track_outline( int id, unsigned char points[][2] );
+
+
+// Restore initial ramp phases at the start of a race.
+void reset_ramps( void );
+
+// Advance active track mechanisms on the physics timeline.
+void advance_ramps( int milliseconds );
 
 #endif

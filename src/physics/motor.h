@@ -15,6 +15,9 @@ struct Motor
     float wheel_fraction, bank_force;
 };
 
+// Select manual or automatic transmission and optionally shift a forward gear.
+void motor_shift( struct Motor *motor, int manual, int direction );
+
 // Set the drivetrain state to a specified road speed in world units per second.
 void motor_set_speed( struct Motor *motor, float speed );
 

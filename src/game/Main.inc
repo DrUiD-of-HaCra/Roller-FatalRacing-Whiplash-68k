@@ -247,6 +247,26 @@ int main( int argc, const char **argv, const char **envp )
         numcars = GRID_SIZE;
         return test_session( );
     }
+    if ( argc == 2 && !strcmp( argv[1], "rampcheck" ) )
+    {
+        return check_ramps( );
+    }
+    if ( argc == 2 && !strcmp( argv[1], "autocheck" ) )
+    {
+        return drive_display( 42, 0, 1 );
+    }
+    if ( argc == 2 && !strcmp( argv[1], "videocheck" ) )
+    {
+        return drive_display( 41, 0, 1 );
+    }
+    if ( argc == 2 && !strcmp( argv[1], "padcheck" ) )
+    {
+        return drive_display( 40, 0, 1 );
+    }
+    if ( argc == 2 && !strcmp( argv[1], "solocheck" ) )
+    {
+        return check_solo( );
+    }
     if ( argc > 1 && !strcmp( argv[1], "session" ) )
     {
         return test_session( );

@@ -48,10 +48,10 @@ static int get_record( const char *path, void *data, unsigned length )
     return ok;
 }
 
-// Only the three supported field sizes fit the menu and grid.
+// Keep single-car time trials out of championship saves.
 static int valid_grid( unsigned grid )
 {
-    return grid == 5 || grid == 8 || grid == 16;
+    return grid == 2 || grid == 5 || grid == 8 || grid == 16;
 }
 
 // Retrieve the latest intact checkpoint from alternating files.
