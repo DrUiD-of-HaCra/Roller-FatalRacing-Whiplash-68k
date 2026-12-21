@@ -4,6 +4,10 @@ Race on **track 5** with **2, 5, 8 or 16 cars**. The same Amiga executable runs 
 
 [Previous public demo (RC6)](https://github.com/DrUiD-of-HaCra/Roller-FatalRacing-Whiplash-68k/releases/tag/demo-rc6) · [Installation](#installation) · [Controls](#controls) · [Tests](#tests-and-limitations) · [Build](#build-on-a-pc)
 
+## SDL runtime
+
+The local RC12 build uses the SDL 1.2.15-RTG r11 development SDK and shared SDL12RTG.library 1.12. The startup log reports both the SDL version and the resident Amiga library revision. The minimum revision check remains 1.10. For a matching rebuild, pass the unpacked r11 MiniGL SDK to `build.py --sdk`.
+
 ## RC7 through RC12
 
 Import into a fresh directory. The importer builds frontend.bin from the local DOS artwork. Esc or F10 opens the main menu during a race. Use arrows and Enter to choose an item. Space starts the race from the main page. Esc backs out one level and resumes play from the main menu. Select Quit to exit. F2 opens the compact race setup and S opens Amiga Settings. In Driver, type up to 12 letters or digits and press Enter to save.
@@ -50,7 +54,7 @@ python build/demo/install.py --download --out FatalDemo
 ~~~
 
 3. Transfer FatalDemo to the Amiga with all subdirectories and .info files. Keep this installation private. The converted files contain original game data.
-4. Back up your existing SDL12RTG.library and quit SDL programs. Copy the supplied **Libs/SDL12RTG.library** to **LIBS:**. Reboot to clear older resident versions. Run `Version LIBS:SDL12RTG.library FILE` to check for **1.10**.
+4. Back up your existing SDL12RTG.library and quit SDL programs. Copy the supplied **Libs/SDL12RTG.library** to **LIBS:**. Reboot to clear older resident versions. Run `Version LIBS:SDL12RTG.library FILE` to check for **1.12** in this development build. The previous public RC6 package ships 1.10.
 5. Configure AHI unit 0 and open FatalDemo. Double-click one of the icons below. They use C:IconX. In AmigaShell, change to FatalDemo and run `Execute Start` for Auto.
 
 | Workbench icon | When to use it |

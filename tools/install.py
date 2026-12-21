@@ -187,7 +187,7 @@ def convert( files, out, helper ):
             shutil.copyfile( base / (name + ".info"), out / (name + ".info") )
     (out / "SDL-README.txt").write_text(
         "Use the SDL12RTG.library from the RC12 Libs drawer in LIBS:.\n"
-        "SDL12RTG.library 1.10 with MiniGL support is required for RC12.\n"
+        "RC12 uses SDL 1.2.15-RTG r11, SDL12RTG.library 1.12 with MiniGL support.\n"
         "Quit SDL clients first. Reboot if an older library stays resident.\n"
         "Run Execute Start or double-click a ROLLER icon. MiniGL is optional.\n",
         encoding = "ascii" )
@@ -218,7 +218,7 @@ def main( ):
         shutil.rmtree( stage, ignore_errors = True )
         raise
     print( "Local installation ready. Do not redistribute:", target )
-    print( "Amiga requirement: LIBS:SDL12RTG.library 1.10 (see SDL-README.txt)" )
+    print( "Tested runtime: LIBS:SDL12RTG.library 1.12 (see SDL-README.txt)" )
 
 if __name__ == "__main__":
     try:

@@ -19,9 +19,13 @@ int check_sdl_runtime( void )
     const struct Library *library = SDL12RTGBase;
     if ( library && (library->lib_Version > 1 || (library->lib_Version == 1 && library->lib_Revision >= 10)) )
     {
+        const SDL_version *linked = SDL_Linked_Version( );
+        printf( "SDL %u.%u.%u  SDL12RTG.library %u.%u\n",
+                (unsigned)linked->major, (unsigned)linked->minor, (unsigned)linked->patch,
+                (unsigned)library->lib_Version, (unsigned)library->lib_Revision );
         return 1;
     }
-    puts( "Install the supplied SDL12RTG.library 1.10 in LIBS: and restart the Amiga." );
+    puts( "Install SDL12RTG.library 1.10 or later in LIBS: and restart the Amiga." );
     return 0;
 }
 
