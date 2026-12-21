@@ -37,6 +37,12 @@ static void dodamage( tCar *car, float damage )
     car->fHealth = fmaxf( 0, car->fHealth - damage * CarEngines.engines[car->byCarDesignIdx].fDurability );
 }
 
+// Calculate landing damage for any car on the grid.
+float motor_landing_loss( int model, float impact, float elevation )
+{
+    return fabsf( impact * sinf( elevation ) * 0.05f ) * CarEngines.engines[model].fDurability;
+}
+
 // Use landontrack's inverted bank interval and normal-impact damage.
 void motor_land( struct Motor *motor, float bank, float elevation, float impact )
 {
@@ -49,7 +55,7 @@ void motor_land( struct Motor *motor, float bank, float elevation, float impact 
         motor->wheel = 0;
         motor->turn_rate = 0;
     }
-    dodamage( car, fabsf( impact * sinf( elevation ) * 0.05f ) );
+    car->fHealth = fmaxf( 0, car->fHealth - motor_landing_loss( car->byCarDesignIdx, impact, elevation ) );
 }
 
 #include "motor_source.inc"

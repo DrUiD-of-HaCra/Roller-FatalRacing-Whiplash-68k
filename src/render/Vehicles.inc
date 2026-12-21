@@ -12,6 +12,7 @@ static unsigned car_surface( const tCarDesign *model, int driver, unsigned surfa
     return animation->framesAy[frame < animation->uiCount ? frame : 0];
 }
 
+int name_x[GRID_SIZE], name_y[GRID_SIZE];
 #include "CarSprites.inc"
 #include "PrepareMesh.inc"
 
@@ -233,6 +234,7 @@ static void prepare_car( struct PreparedCar *car, float progress, float lane )
     {
         road_point( center, s, fraction, lane );
     }
+    name_x[driver] = -1;
     car->section = s;
     car->count = 0;
     car->distance = view_depth( center );
@@ -253,6 +255,12 @@ static void prepare_car( struct PreparedCar *car, float progress, float lane )
          outside_camera( center, car->distance, playing_intro ? 1600 : 6000 ) )
     {
         return;
+    }
+    if ( !playing_intro && driver && car->distance > 1200 && car->distance < 18000 )
+    {
+        tPoint p = project( center );
+        name_x[driver] = p.x;
+        name_y[driver] = p.y - (int)( 115000 / car->distance );
     }
     car->near_body = car->distance < 1100;
     int index = section_index( s - first_section );

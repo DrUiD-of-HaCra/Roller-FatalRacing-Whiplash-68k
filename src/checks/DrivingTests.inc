@@ -239,6 +239,10 @@ static void advance_rival( struct Race *race, int i, float dt )
     {
         if ( touchdown( flight, position, race->lanes[i], dt ) )
         {
+            float impact = flight->horizontal * sinf( flight_path[s].pitch ) -
+                           flight->vertical * cosf( flight_path[s].pitch );
+            float loss = motor_landing_loss( model_for( i ), impact, flight->landing_pitch );
+            car->health = fmaxf( 0, car->health - loss );
             car->forward = 36 * fmaxf( 0, flight->horizontal * cosf( flight_path[s].pitch ) +
                                          flight->vertical * sinf( flight_path[s].pitch ) );
         }
@@ -255,7 +259,7 @@ static void advance_rival( struct Race *race, int i, float dt )
             car->sideways = 0;
         }
     }
-    else if ( takeoff( section, s ) )
+    else if ( takeoff( section, s, speed / 36 ) )
     {
         launch( flight, section, position, race->lanes[i], speed / 36, 0, race->rival_distance[i] );
         race->rival_distance[i] += lower_deck( section, &race->lanes[i] );

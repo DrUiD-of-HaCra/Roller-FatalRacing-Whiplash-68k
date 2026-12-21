@@ -94,30 +94,68 @@ static void instruments( SDL_Surface *screen, const tCar *car )
     }
 }
 
+static int compact_hud = 1;
+
+// Keep the DOS compact instruments clear of the lower left circuit map.
+static void compact_panel( SDL_Surface *screen, const struct Race *race )
+{
+    const tCar *car = &race->motor.car;
+    char text[32];
+    snprintf( text, sizeof( text ), " LAP %2d ", race->lap );
+    label( screen, 286, 4, text );
+    snprintf( text, sizeof( text ), " POS %2d ", race->rank );
+    label( screen, 286, 12, text );
+    snprintf( text, sizeof( text ), " CARS %d ", race->lives );
+    label( screen, 286, 20, text );
+    label( screen, 287, 168, " D " );
+    label( screen, 287, 176, " R " );
+    for ( int i = 0; i < 2; ++i )
+    {
+        float level = i ? car->fRPMRatio : 1 - car->fHealth * 0.01f;
+        int n = (int)( fminf( 1, fmaxf( 0, level ) ) * 19 );
+        video_box( screen, 296, 167 + i * 8, 22, 7, dark );
+        video_box( screen, 297, 168 + i * 8, 20, 5, 0x7d );
+        video_box( screen, 297, 168 + i * 8, n, 5, i ? 0xf3 : 0xe7 );
+    }
+    int gear = (signed char)car->byGearAyMax;
+    snprintf( text, sizeof( text ), " GEAR %c ", gear < 0 ? (gear == -1 ? 'N' : 'R') : '1' + gear );
+    label( screen, 286, 184, text );
+    snprintf( text, sizeof( text ), " %3d MPH ", (int)( fabsf( car->fFinalSpeed ) / 3 ) );
+    label( screen, 282, 192, text );
+}
+
+
 // Draw the speed, transmission, damage, race lights and final standings.
 static void hud( SDL_Surface *screen, const struct Race *race )
 {
     char line[80];
     const tCar *car = &race->motor.car;
-    panel_block( screen, 21, 0, 8 );
-    int digit = 22 + race->rank % 10;
-    int x = 59 - position_art[digit].w / 2;
-    if ( race->rank > 9 )
+    if ( compact_hud )
     {
-        x += 6;
-        panel_block( screen, 23, x - 13, 12 );
+        compact_panel( screen, race );
     }
-    panel_block( screen, digit, x, 12 );
-    snprintf( line, sizeof( line ), " LAP %d/%d  TIME %.2f  LAST %.2f  BEST %.2f ",
-              race->lap, lap_limit( ), race->time, race->last, race->best );
-    label( screen, 2, 3, line );
-    instruments( screen, car );
-    if ( manual )
+    else
     {
-        label( screen, 266, 120, " MANUAL " );
+        panel_block( screen, 21, 0, 8 );
+        int digit = 22 + race->rank % 10;
+        int x = 59 - position_art[digit].w / 2;
+        if ( race->rank > 9 )
+        {
+            x += 6;
+            panel_block( screen, 23, x - 13, 12 );
+        }
+        panel_block( screen, digit, x, 12 );
+        snprintf( line, sizeof( line ), " LAP %d/%d  TIME %.2f  LAST %.2f  BEST %.2f ",
+                  race->lap, lap_limit( ), race->time, race->last, race->best );
+        label( screen, 2, 3, line );
+        instruments( screen, car );
+        if ( manual )
+        {
+            label( screen, 266, 120, " MANUAL " );
+        }
+        snprintf( line, sizeof( line ), " CARS %d ", race->lives );
+        label( screen, 2, 51, line );
     }
-    snprintf( line, sizeof( line ), " CARS %d ", race->lives );
-    label( screen, 2, 51, line );
     if ( race->lives <= 0 )
     {
         label( screen, 104, 65, " OUT OF CARS - SPACE TO RETRY " );
@@ -155,7 +193,10 @@ static void hud( SDL_Surface *screen, const struct Race *race )
         {
             snprintf( line, sizeof( line ), " F7 %s   F8 %d CARS ", names[selected_model], numcars );
         }
-        label( screen, 110, 75, line );
+        if ( !compact_hud )
+        {
+            label( screen, 110, 75, line );
+        }
         snprintf( line, sizeof( line ), " START IN %d ", count );
         label( screen, 136, 65, line );
         for ( int y = 50; y < 60; ++y )

@@ -83,6 +83,43 @@ def interface( files ):
             result.extend( raw[start:start+w*h] )
     return result
 
+# Build compact, indexed menu banks from the local DOS resources.
+def frontend( files ):
+    result = bytearray( b"PC12" )
+    for scene in ( "FRONTEND", "RESULT", "WINNER" ):
+        pal = files[scene + ".PAL"]
+        image = decode( files[scene + ".BM"] )
+        if len( pal ) != 768 or len( image ) != 640 * 400:
+            raise ValueError( scene )
+        result.extend( pal )
+        for y in range( 0, 400, 2 ):
+            result.extend( image[y*640:(y+1)*640:2] )
+    palette = files["FRONTEND.PAL"]
+    race = files["PALETTE.PAL"]
+    for i in range( 256 ):
+        rgb = race[i*3:i*3+3]
+        result.append( min( range( 1, 256 ), key = lambda j: sum( (rgb[k]-palette[j*3+k])**2 for k in range( 3 ) ) ) )
+    for name, count in ( ("SELEXIT",5), ("SELHEAD",9), ("OPTICON2",10), ("SELICONS",8),
+                         ("CUPICONS",3), ("TRKNAME",16), ("BONUSTRK",8), ("CARNAMES",8),
+                         ("SELCAR2",9), ("FONT2",36), ("TABTEXT",5) ):
+        raw = decode( files[name + ".BM"] )
+        for i in range( count ):
+            w, h, start = struct.unpack_from( "<III", raw, i * 12 )
+            if not (0 < w <= 510 and 0 < h <= 510 and start + w*h <= len( raw )):
+                raise ValueError( name + str( (i,w,h) ) )
+            result.extend( ((w+1)//2, (h+1)//2) )
+            for y in range( 0, h, 2 ):
+                for x in range( 0, w, 2 ):
+                    offset = start + y*w + x
+                    value = raw[offset]
+                    if not value and x+1 < w:
+                        value = raw[offset+1]
+                    if not value and y+1 < h:
+                        value = raw[offset+w]
+                    result.append( value )
+    return result
+
+
 # Rearrange 64-pixel tiles into the renderer's 256-pixel rows.
 def atlas( files ):
     result = bytearray( )
@@ -133,6 +170,7 @@ def convert( files, out, helper ):
     (out / "clouds.tiles").write_bytes( tiles[8*4096:13*4096] )
     (out / "effects.tiles").write_bytes( tiles[13*4096:24*4096] )
     (out / "grid.atlas").write_bytes( atlas( files ) )
+    (out / "frontend.bin").write_bytes( frontend( files ) )
     (out / "interface.bin").write_bytes( interface( files ) )
     (out / "PALETTE.PAL").write_bytes( files["PALETTE.PAL"] )
     (out / "intro6.gss").write_bytes( files["INTRO1.GSS" if demo else "INTRO6.GSS"] )
@@ -148,8 +186,8 @@ def convert( files, out, helper ):
         if name != "Start":
             shutil.copyfile( base / (name + ".info"), out / (name + ".info") )
     (out / "SDL-README.txt").write_text(
-        "Use the SDL12RTG.library from the RC6 Libs drawer in LIBS:.\n"
-        "SDL12RTG.library 1.10 with MiniGL support is required for RC6.\n"
+        "Use the SDL12RTG.library from the RC12 Libs drawer in LIBS:.\n"
+        "SDL12RTG.library 1.10 with MiniGL support is required for RC12.\n"
         "Quit SDL clients first. Reboot if an older library stays resident.\n"
         "Run Execute Start or double-click a ROLLER icon. MiniGL is optional.\n",
         encoding = "ascii" )

@@ -20,7 +20,7 @@ struct CrossSection
 struct FlightSection
 {
     float height, pitch, roll, yaw, slope;
-    int gap;
+    int gap, moving;
     float run;
 };
 
@@ -36,6 +36,9 @@ extern struct CrossSection course[MAX_SECTIONS + 1];
 extern struct FlightSection flight_path[MAX_SECTIONS];
 extern struct RacingLine lines[MAX_SECTIONS];
 extern char track_error[96];
+
+// Check the speed and road flags at a moving joint.
+int moving_departure( int ramp, int next, float speed );
 
 // Load a track and its referenced texture banks without changing the race on failure.
 int change_track( int number );
@@ -103,7 +106,7 @@ void wheel_pose( int driver, float distance, float speed );
 void damage_pose( int driver, float health, float speed, int tick );
 
 // Set the time step for the vertical camera transition.
-void chase_interval( float seconds );
+void chase_interval( float seconds, int recovering );
 
 // Cycle the two chase distances and both onboard views.
 void chase_toggle( void );
@@ -129,6 +132,9 @@ static inline int bench_frame( int sample, int stride )
 
 // Return a scaled route for the track selector.
 int track_outline( int id, unsigned char points[][2] );
+
+// Include height for the rotating course preview.
+int track_preview( int id, unsigned char points[][2], short *altitude );
 
 
 // Restore initial ramp phases at the start of a race.

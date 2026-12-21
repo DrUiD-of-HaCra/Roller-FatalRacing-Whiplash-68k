@@ -96,6 +96,7 @@ static void pose_ramp( struct RampState *r )
         float dz = hinge( i+1, 2 ) - hinge( i, 2 );
         float run = sqrtf( dx*dx + dz*dz );
         float length = fmaxf( 1, sqrtf( rise*rise + run*run ) );
+        flight_path[i].moving = 1;
         flight_path[i].height = hinge( i, 1 ) + 2600;
         flight_path[i].pitch = atan2f( rise, run );
         flight_path[i].run = run;
@@ -126,6 +127,10 @@ void reset_ramps( void )
 // Save the undeformed surfaces before the first simulation tick.
 static void bind_ramps( void )
 {
+    for ( int i = 0; i < track_count; ++i )
+    {
+        flight_path[i].moving = 0;
+    }
     ramp_count = pending_count;
     for ( int i = 0; i < ramp_count; ++i )
     {

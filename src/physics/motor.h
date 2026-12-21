@@ -28,6 +28,9 @@ void motor_hit_wall( struct Motor *motor, int right, float tangent, float *headi
 float motor_advance( struct Motor *motor, float dt, int throttle, int brake,
                      float gravity, float *speed );
 
+// Calculate landing damage for any car on the grid.
+float motor_landing_loss( int model, float impact, float elevation );
+
 // Apply landing wear and identify roof contact in the road frame.
 void motor_land( struct Motor *motor, float bank, float elevation, float impact );
 

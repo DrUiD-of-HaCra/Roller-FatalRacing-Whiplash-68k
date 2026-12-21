@@ -1,14 +1,22 @@
-# ROLLER for Amiga · Demo RC6
+# ROLLER for Amiga · RC12 development build
 
 Race on **track 5** with **2, 5, 8 or 16 cars**. The same Amiga executable runs the software renderer and experimental OpenGL. This is an independent AmigaOS 3.x port of [ROLLER](https://github.com/FatalDecomp/ROLLER) for *Fatal Racing*, released in North America as *Whiplash*. Amiga port by DrUiD / HaCra.
 
-[Download Demo RC6](https://github.com/DrUiD-of-HaCra/Roller-FatalRacing-Whiplash-68k/releases/tag/demo-rc6) · [Installation](#installation) · [Controls](#controls) · [Tests](#tests-and-limitations) · [Build](#build-on-a-pc)
+[Previous public demo (RC6)](https://github.com/DrUiD-of-HaCra/Roller-FatalRacing-Whiplash-68k/releases/tag/demo-rc6) · [Installation](#installation) · [Controls](#controls) · [Tests](#tests-and-limitations) · [Build](#build-on-a-pc)
 
-## What's new since RC2
+## RC7 through RC12
+
+Import into a fresh directory. The importer builds frontend.bin from the local DOS artwork. F10 opens the main menu. Use arrows and Enter to choose an item. Space starts the race from the main page. Esc backs out one level. F2 opens the compact race setup and S opens Amiga Settings. In Driver, type up to 12 letters or digits and press Enter to save.
+
+The menu uses the original palettes, a rotating car mesh and an elevation preview from the track. During a race H switches instruments and F1 shows timing. The map tracks the field and the starting grid shows driver labels. The chase camera follows the road during takeoff. Moving ramps account for surface flags and landing damage also applies to rivals. At the finish Enter cycles results, podium and applicable cup standings. Space continues.
+
+The interface is adapted to 320x200. Rival names are placeholders. Camera motion, AI and impacts still need side-by-side testing against DOS. The diagnostic command `Track5Cars frontcheck auto` saves 22 BMPs in a disposable game directory and simulates a finish. In OpenGL the race BMPs contain the overlay only.
+
+## Earlier features
 
 This single-player release includes the Amiga executable, importer and matching SDL SDK. Supply the original US Whiplash demo and import it into a new directory. Older installations lack the additional engine, gearshift and race samples.
 
-The Workbench launchers open Race Setup directly. Press F10 during play for a circuit outline, team preview, grid, mode and sound levels. Choose Time Trial for five solo laps. Tab in the menu shows the best clean laps. Recovery invalidates the current lap. Playback and practice are excluded from the records.
+The Workbench launchers open the main menu. Choose Race Setup for a circuit outline, team preview, grid, mode and sound levels. Choose Time Trial for five solo laps. Tab in the menu shows the best clean laps. Recovery invalidates the current lap. Playback and practice are excluded from the records.
 
 | Control | Action |
 | --- | --- |
@@ -20,7 +28,7 @@ The Workbench launchers open Race Setup directly. Press F10 during play for a ci
 | Tab / period / Home during playback | Pause or resume / advance 10 ms while paused / restart |
 | D while paused in a replay | Take over the car for practice. Save separately with N. |
 
-The first usable SDL joystick is opened at startup. Left and right steer. Up or red accelerates, down or blue brakes. On CD32 pads, Play opens the menu, green cycles cameras, yellow recovers and the shoulders shift gears. In menus use directions, red to start, blue to go back and green for records. Blue also opens setup from the intro. The controller tests simulate button states. Physical CD32 hardware still needs testing.
+The first usable SDL joystick is opened at startup. Left and right steer. Up or red accelerates, down or blue brakes. On CD32 pads, Play opens the menu, green cycles cameras, yellow recovers and the shoulders shift gears. In menus use directions, red to confirm, blue to go back and green for records. Blue also opens setup from the intro. The controller tests simulate button states. Physical CD32 hardware still needs testing.
 
 Collision, jump and AI behaviour still need comparison with DOS. The menu is adapted for Amiga. Network play and split screen are out of scope for this build.
 
@@ -29,7 +37,7 @@ Collision, jump and AI behaviour still need comparison with DOS. The menu is ada
 Use a **68060 with FPU**, RTG and AHI unit 0. OpenGL requires MiniGL 29.1 or later and a compatible 3D driver. The Software launcher also works without MiniGL.
 
 1. Extract the **ROLLER-Demo.zip** or **ROLLER-Demo.lha** release asset on a PC. GitHub's automatic source download requires a separate build.
-2. Open a terminal inside ROLLER-Demo. Use Python 3.10 or later and the original US Whiplash demo. Choose a new output directory. RC6 imports additional sound effects.
+2. Open a terminal inside ROLLER-Demo. Use Python 3.10 or later and the original US Whiplash demo. Choose a new output directory. RC12 imports the menu artwork and additional sound effects.
 
 ~~~text
 python build/demo/install.py --source whipdemo.zip --out FatalDemo
@@ -53,7 +61,7 @@ python build/demo/install.py --download --out FatalDemo
 
 **Optional music** requires NumPy and a local helper built from `tools/Music.cpp` with libADLMIDI. Add `--music Music.exe` to either import command. Sound effects work without music.
 
-## Video Options in RC6
+## Video Options
 
 Press **S** or the yellow CD32 button in Race Setup. During a race, open setup with **F10** or **Play** first. Select a row with up/down, change with left/right and switch tabs with Tab or green. Mouse clicks toggle boxes, drag sliders and select tabs. Enter or red applies and saves all three pages to Video.cfg. Escape or blue discards the draft. Close setup with F10 to resume the same race.
 
@@ -88,7 +96,7 @@ Track5Cars full software mip=7 mipbg=32 mipwalls=64 miproad=128 mipcars=64 lod=s
 
 ## Tests and limitations
 
-RC6 was tested in WinUAE with the software renderer and QuarkTex NG. The tests cover the menu, mode changes, a short solo replay and record storage. In WinUAE, turn off compiled FPU if replays drift. CPU JIT can stay enabled.
+RC12 was tested in WinUAE with the software renderer and QuarkTex NG. The tests cover the menu, mode changes, a short solo replay and record storage. In WinUAE, turn off compiled FPU if replays drift. CPU JIT can stay enabled.
 
 Earlier RC2 tests covered the track 5 grid with 16 cars at all three resolutions in Software, QuarkTex and separate Wazp3D sessions. Auto fell back to the CPU when MiniGL was missing. The launch icons were read with icon.library. These checks cover loading and short runs. Real 68060 and graphics card testing is still needed.
 

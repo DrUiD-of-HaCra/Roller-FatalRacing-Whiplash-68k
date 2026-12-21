@@ -288,15 +288,6 @@ static SDLKey video_pointer( struct VideoPanel *panel, const SDL_Event *event )
     return SDLK_UNKNOWN;
 }
 
-// Fill an indexed rectangle within the menu surface.
-static void video_box( SDL_Surface *screen, int x, int y, int w, int h, int color )
-{
-    for ( int i = 0; i < h; ++i )
-    {
-        memset( (unsigned char *)screen->pixels + (y+i) * screen->pitch + x, color, w );
-    }
-}
-
 // Draw the active page and its staged values over the paused scene.
 static void draw_video( SDL_Surface *screen, const struct VideoPanel *panel )
 {

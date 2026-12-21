@@ -104,6 +104,16 @@ static void start_grid( struct Race *race, int replay );
 
 #include "Trials.inc"
 #include "Tape.inc"
+
+// Fill an indexed rectangle within the menu surface.
+static void video_box( SDL_Surface *screen, int x, int y, int w, int h, int color )
+{
+    for ( int i = 0; i < h; ++i )
+    {
+        memset( (unsigned char *)screen->pixels + (y+i) * screen->pitch + x, color, w );
+    }
+}
+
 #include "Session.inc"
 #include "Menu.inc"
 #include "Pad.inc"
@@ -146,7 +156,7 @@ static SDL_Surface *output;
 static unsigned char *race_image;
 static int requested_gl = -1;
 static int explicit_size, explicit_renderer, quark_active;
-static int start_menu, menu_test;
+static int start_menu, menu_test, front_test;
 static SDL_Surface *canvas;
 
 // Remove video options before the original track and benchmark parser runs.
@@ -156,7 +166,12 @@ void choose_renderer( int *argc, const char **argv )
     for ( int i = 1; i < *argc; ++i )
     {
         const char *arg = argv[i];
-        if ( !strcmp( arg, "menu" ) )
+        if ( !strcmp( arg, "frontcheck" ) )
+        {
+            start_menu = 1;
+            front_test = 1;
+        }
+        else if ( !strcmp( arg, "menu" ) )
         {
             start_menu = 1;
         }
@@ -382,6 +397,11 @@ static SDL_Surface *video_mode( int full, SDL_Color *colors )
 
 #include "DisplayTests.inc"
 #include "Video.inc"
+#include "Front.inc"
+#include "FrontTests.inc"
+
+// Swap indexed colors when moving between the race and the DOS menus.
+extern void front_palette( const SDL_Color *colors );
 #include "VideoTests.inc"
 
 // Read the original palette and identify high-contrast ink and background indices.
@@ -437,6 +457,13 @@ int drive_display( int replay, int preset, int audio )
     if ( pad_test )
     {
         replay = 0;
+    }
+    int front = load_front( );
+    int current_palette = -1;
+    char saved_pilot[sizeof( pilot )];
+    if ( get_record( "Driver.dat", saved_pilot, sizeof( saved_pilot ) ) && saved_pilot[0] && !saved_pilot[12] )
+    {
+        memcpy( pilot, saved_pilot, sizeof( pilot ) );
     }
     int show_titles = 1;
     int pause_tape = 0;
@@ -675,6 +702,7 @@ int drive_display( int replay, int preset, int audio )
                     break;
                 case 12:
                     test_key( SDLK_F10, KMOD_NONE );
+                    test_key( SDLK_F2, KMOD_NONE );
                     break;
                 case 13:
                     test_key( SDLK_DOWN, KMOD_NONE );
@@ -706,6 +734,7 @@ int drive_display( int replay, int preset, int audio )
                 case 22:
                 case 27:
                     test_key( SDLK_F10, KMOD_NONE );
+                    test_key( SDLK_F2, KMOD_NONE );
                     break;
                 case 23:
                 case 28:
@@ -744,6 +773,7 @@ int drive_display( int replay, int preset, int audio )
                     break;
                 case 32:
                     test_key( SDLK_F10, KMOD_NONE );
+                    test_key( SDLK_F2, KMOD_NONE );
                     test_key( SDLK_RETURN, KMOD_NONE );
                     test_key( SDLK_j, KMOD_NONE );
                     break;
@@ -767,6 +797,10 @@ int drive_display( int replay, int preset, int audio )
         int target = track_number;
         int change_mode = 0;
         int commit_video = 0;
+        if ( front_test )
+        {
+            front_sequence( sample, &race );
+        }
         if ( menu_test && sample > 0 && sample < 6 )
         {
             static const SDLKey commands[] = { SDLK_s, SDLK_ESCAPE, SDLK_TAB, SDLK_ESCAPE, SDLK_RETURN };
@@ -785,6 +819,10 @@ int drive_display( int replay, int preset, int audio )
         if ( pad_test )
         {
             held = pad_sample( sample );
+            if ( sample == 1 )
+            {
+                test_key( SDLK_F2, KMOD_NONE );
+            }
             if ( sample == 6 || sample == 7 )
             {
                 test_key( SDLK_TAB, KMOD_NONE );
@@ -830,12 +868,25 @@ int drive_display( int replay, int preset, int audio )
                 continue;
             }
             if ( menu.open && !records_open && !video.open && event.type == SDL_MOUSEBUTTONDOWN &&
-                 event.button.button == SDL_BUTTON_LEFT && event.button.x * 320 / video_width >= 24 &&
-                 event.button.x * 320 / video_width < 104 && event.button.y * 200 / video_height >= 175 &&
-                 event.button.y * 200 / video_height < 193 )
+                 event.button.button == SDL_BUTTON_LEFT )
             {
+                int x = event.button.x * 320 / video_width;
+                int y = event.button.y * 200 / video_height;
+                SDLKey command = SDLK_UNKNOWN;
+                if ( front && page != QUICK_PAGE )
+                {
+                    command = front_click( &menu, x, y );
+                }
+                else if ( x >= 24 && x < 104 && y >= 175 && y < 193 )
+                {
+                    command = SDLK_s;
+                }
+                if ( command == SDLK_UNKNOWN )
+                {
+                    continue;
+                }
                 event.type = SDL_KEYDOWN;
-                event.key.keysym.sym = SDLK_s;
+                event.key.keysym.sym = command;
             }
             if ( video.open && (event.type == SDL_MOUSEMOTION || event.type == SDL_MOUSEBUTTONDOWN ||
                                 event.type == SDL_MOUSEBUTTONUP) )
@@ -871,6 +922,14 @@ int drive_display( int replay, int preset, int audio )
                     }
                     continue;
                 }
+                if ( front && menu.open && !records_open )
+                {
+                    key = front_key( &menu, key );
+                    if ( key == SDLK_UNKNOWN )
+                    {
+                        continue;
+                    }
+                }
                 if ( menu.open && !records_open && key == SDLK_s )
                 {
                     video = (struct VideoPanel){ .open = 1 };
@@ -892,6 +951,8 @@ int drive_display( int replay, int preset, int audio )
                     menu.open = !menu.open;
                     if ( menu.open )
                     {
+                        page = HOME_PAGE;
+                        choice = 8;
                         menu = (struct RaceMenu){ 1, 0, track_number, selected_model, numcars == 1 ? 5 : numcars,
                                                   numcars == 1 ? MODE_COUNT : 0, half_rows * 2 + short_view, music_enabled, effects_level, music_level };
                     }
@@ -1087,7 +1148,14 @@ int drive_display( int replay, int preset, int audio )
                     }
                     break;
                 case SDLK_h:
-                    show_titles ^= 1;
+                    if ( intro_number )
+                    {
+                        show_titles ^= 1;
+                    }
+                    else
+                    {
+                        compact_hud ^= 1;
+                    }
                     break;
                 case SDLK_HOME:
                     if ( playback )
@@ -1190,6 +1258,11 @@ int drive_display( int replay, int preset, int audio )
                 case SDLK_UP:
                 case SDLK_RETURN:
                 case SDLK_KP_ENTER:
+                    if ( front && !intro_number && race.complete && pressed != SDLK_UP )
+                    {
+                        podium = (podium+1) % (counted ? 3 : 2);
+                        break;
+                    }
                     if ( event.key.keysym.sym != SDLK_UP && ((event.key.keysym.mod|SDL_GetModState( ))&KMOD_ALT) )
                     {
                         change_mode = 1;
@@ -1337,6 +1410,7 @@ int drive_display( int replay, int preset, int audio )
                     break;
                 }
             }
+            current_palette = -1;
             reset_window( );
             previous = last_update;
             begin_frame( );
@@ -1495,7 +1569,39 @@ int drive_display( int replay, int preset, int audio )
         int options = replay && preset >= 0 ? preset : mask + 4 * textured + 8 * flags;
         const unsigned char *frame;
         float position;
-        if ( intro_number )
+        if ( !race.complete )
+        {
+            podium = 0;
+        }
+        int scene = !front ? 0 : menu.open ? (!video.open && !records_open && page != QUICK_PAGE) :
+                    (!intro_number && race.complete && podium < 2 && !playback && !replay ? 2 + podium : 0);
+        static int pointer_visible;
+        int pointer = menu.open && !records_open;
+        if ( pointer != pointer_visible )
+        {
+            SDL_ShowCursor( pointer ? SDL_ENABLE : SDL_DISABLE );
+            pointer_visible = pointer;
+        }
+        if ( scene != current_palette )
+        {
+            SDL_Color *active = scene ? desk_colors[scene-1] : colors;
+            SDL_SetColors( screen, active, 0, 256 );
+            if ( output )
+            {
+                SDL_SetColors( output, active, 0, 256 );
+            }
+            if ( gpu_active )
+            {
+                front_palette( active );
+            }
+            current_palette = scene;
+        }
+        if ( scene )
+        {
+            position = 0;
+            frame = desk[scene-1];
+        }
+        else if ( intro_number )
         {
             int section;
             frame = intro_frame( intro_number, options, &section );
@@ -1511,7 +1617,7 @@ int drive_display( int replay, int preset, int audio )
         {
             race_grid( race.positions, race.lanes, options >> 3 );
             position = course_position( lap_distance( race.distance ) );
-            chase_interval( menu.open ? 0 : dt );
+            chase_interval( menu.open ? 0 : dt, race.flight.recovery > 0 );
 #ifdef SPAN_STATS
             if ( object_grid && sample >= WARM )
             {
@@ -1542,7 +1648,11 @@ int drive_display( int replay, int preset, int audio )
             failed = 1;
             break;
         }
-        if ( (gpu_active || output) && !intro_number )
+        if ( scene )
+        {
+            // The frontend draws all 320 by 200 pixels.
+        }
+        else if ( (gpu_active || output) && !intro_number )
         {
             memset( screen->pixels, 253, screen->pitch * 200 );
         }
@@ -1568,7 +1678,15 @@ int drive_display( int replay, int preset, int audio )
         }
         end_stage( COPY, copy );
         unsigned long hud_start = begin_stage( );
-        if ( menu.open )
+        if ( scene == 1 )
+        {
+            front_screen( screen, &menu );
+        }
+        else if ( scene )
+        {
+            finish_screen( screen, &race );
+        }
+        else if ( menu.open )
         {
             if ( video.open )
             {
@@ -1605,6 +1723,10 @@ int drive_display( int replay, int preset, int audio )
             else
             {
                 hud( screen, &race );
+                if ( !race.complete && !replay && !speed_test )
+                {
+                    circuit_hud( screen, &race, flags & 1 );
+                }
                 if ( practice && !playback )
                 {
                     label( screen, 8, 166, " PRACTICE   RECORDS OFF " );
@@ -1633,7 +1755,7 @@ int drive_display( int replay, int preset, int audio )
         }
         end_stage( HUD, hud_start );
         unsigned long overlay = begin_stage( );
-        if ( !video.open )
+        if ( !scene && !video.open )
         {
             draw_profile( screen );
         }
@@ -1642,9 +1764,9 @@ int drive_display( int replay, int preset, int audio )
         unsigned long present = begin_stage( );
         if ( gpu_active )
         {
-            present_direct( screen->pixels, screen->pitch, !!intro_number, sample );
+            present_direct( screen->pixels, screen->pitch, scene || intro_number, sample );
         }
-        else if ( !present_indexed( screen, !!intro_number ) )
+        else if ( !present_indexed( screen, scene || intro_number ) )
         {
             failed = 1;
             break;
@@ -1817,6 +1939,14 @@ int drive_display( int replay, int preset, int audio )
         if ( speed_test && sample >= WARM )
         {
             durations[sample-WARM] = SDL_GetTicks( ) - wall_start;
+        }
+        if ( front_test )
+        {
+            failed |= check_front( screen, sample, scene, menu.open );
+            if ( sample == 21 )
+            {
+                running = 0;
+            }
         }
         ++sample;
         if ( menu_test )

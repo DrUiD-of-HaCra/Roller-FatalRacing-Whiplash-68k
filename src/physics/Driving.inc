@@ -212,12 +212,30 @@ static float road_height( float position, float lane )
     return here->height + t * (next->height-here->height) + lane * slope;
 }
 
+// Test the changing pitch across a moving ramp joint.
+int moving_departure( int ramp, int next, float speed )
+{
+    unsigned flags = lines[next].flags;
+    if ( speed <= 0 || !(flags&SURFACE_FLAG_NON_MAGNETIC) ||
+         ((flags&SURFACE_FLAG_PREVENT_JUMP) && speed > 240) )
+    {
+        return 0;
+    }
+    float separation = speed * sinf( flight_path[ramp].pitch - flight_path[next].pitch );
+    return separation > speed * 0.015f;
+}
+
 // Detect a convex takeoff immediately before a gap on a non-magnetic surface.
-static int takeoff( int ramp, int next )
+static int takeoff( int ramp, int next, float speed )
 {
     if ( flight_path[next].gap )
     {
         return 1;
+    }
+    // Apply control.c's non-magnetic and high-speed restrictions at moving crests.
+    if ( ramp != next && (flight_path[ramp].moving || flight_path[next].moving) )
+    {
+        return moving_departure( ramp, next, speed );
     }
     if ( ramp == next || !(lines[ramp].flags&SURFACE_FLAG_NON_MAGNETIC) ||
          flight_path[ramp].pitch - flight_path[next].pitch < 0.5f )
@@ -461,7 +479,7 @@ static float drive_motion( struct Race *race, float dt, int throttle, int brake,
     race->lean += (-0.095f*race->steering*fraction-race->lean) * (6*dt/(1+6*dt));
     float advance = move_section( race, s, travel * cosf( direction ), travel * sinf( direction ) );
     float next = course_position( lap_distance( race->distance + advance ) );
-    if ( takeoff( s, (int)( next ) ) )
+    if ( takeoff( s, (int)( next ), race->speed / 36 ) )
     {
         launch( &race->flight, s, next, race->lane, race->speed / 36, canyon( s ) ? direction : race->heading, race->distance + advance );
         advance += lower_deck( s, &race->lane );

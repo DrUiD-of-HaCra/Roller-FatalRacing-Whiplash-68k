@@ -291,7 +291,10 @@ static void draw_profile( SDL_Surface *screen )
 {
     char buf[64];
     snprintf( buf, sizeof( buf ), " T%02d %3d FPS %s ", track_number, displayed_fps, recording ? "REC" : "   " );
-    label( screen, 245, 3, buf );
+    if ( show_profile || recording )
+    {
+        label( screen, 245, 3, buf );
+    }
     if ( show_profile )
     {
         for ( int y = 12; y < 151; ++y )

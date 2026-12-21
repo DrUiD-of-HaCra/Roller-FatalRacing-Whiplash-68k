@@ -201,6 +201,16 @@ static void plane( const unsigned char *pixels, int pitch, int overlay )
     glEnable( GL_DEPTH_TEST );
 }
 
+// Use the original menu and results palettes for opaque indexed frames.
+void front_palette( const SDL_Color *colors )
+{
+    for ( int i = 0; i < 256; ++i )
+    {
+        lut[i] = ((unsigned)colors[i].r<<24) | ((unsigned)colors[i].g<<16) | ((unsigned)colors[i].b<<8) | 255;
+    }
+    memset( valid, 0, sizeof( valid ) );
+}
+
 // Present exactly once per frame, with optional readback in the QA build only.
 void present_direct( const unsigned char *pixels, int pitch, int intro, int sample )
 {

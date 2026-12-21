@@ -110,3 +110,5 @@
 !/src/checks/RampTests.inc
 !/src/ui/Video.inc
 !/src/checks/VideoTests.inc
+!/src/ui/Front.inc
+!/src/checks/FrontTests.inc

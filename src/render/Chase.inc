@@ -89,11 +89,13 @@ static void chase_path( const float *anchor, const float *forward, const float *
 }
 
 static float pull_height;
+static int crash_view;
 static float chase_dt = 1.0f / 36;
 
 // Use ROLLER's pull speed of 40 units per simulation tick.
-void chase_interval( float seconds )
+void chase_interval( float seconds, int recovering )
 {
+    crash_view = recovering;
     chase_dt = seconds;
 }
 
@@ -101,7 +103,9 @@ void chase_interval( float seconds )
 static void chase_camera( const float *center, const float *forward, const float *up, const float *road_up, int airborne )
 {
     float anchor[3], target[3], initial[3];
-    float wanted = airborne ? 200 : (close_view ? 450 : 640);
+    // viewdata and update_chase in ROLLER use separate crash and flight heights.
+    float wanted = !playing_intro && crash_view ? (close_view ? 350 : -240) :
+                   airborne ? 200 : (close_view ? 450 : 640);
     float step = 40 * 36 * chase_dt;
     pull_height = initialized ? pull_height + fmaxf( -step, fminf( step, wanted - pull_height ) ) : wanted;
     float pull = pull_height;
@@ -194,6 +198,11 @@ static void follow( float position, float lane )
     float yaw = flight_path[s].yaw;
     float pitch = flight_path[s].pitch;
     float roll = road_roll( s, t );
+    struct IntroCar ground;
+    if ( flying[0] && close_view < 2 )
+    {
+        vehicle_axes( &ground, yaw, pitch, roll, 0 );
+    }
     if ( flying[0] )
     {
         center[1] += lift[0];
@@ -208,7 +217,7 @@ static void follow( float position, float lane )
     const float *up = cockpit.basis[2];
     if ( close_view < 2 )
     {
-        chase_camera( center, forward, up, up, flying[0] );
+        chase_camera( center, forward, up, flying[0] ? ground.basis[2] : up, flying[0] );
     }
     else
     {

@@ -156,6 +156,74 @@
     "FINAL1.RAW": [
       23207,
       "31b6dcc069dec252c5a7acecd228eb752303f00d499fea11116eb906c61f8320"
+    ],
+    "FRONTEND.BM": [
+      60051,
+      "20c59e4aa74b1461ee13a83137b5d4a55950597b624f7ddba290d61b2a6c16c2"
+    ],
+    "FRONTEND.PAL": [
+      768,
+      "16bbcf1f7ae802910f19f04600ce42204aeb2a138dd47d12f9bb6cf1e1b10191"
+    ],
+    "RESULT.BM": [
+      50181,
+      "20ebe2db23b8afdf0b11682d4fff4a344b53c7fd3c89a25d3de26b7f328417ea"
+    ],
+    "RESULT.PAL": [
+      768,
+      "16bbcf1f7ae802910f19f04600ce42204aeb2a138dd47d12f9bb6cf1e1b10191"
+    ],
+    "WINNER.BM": [
+      84327,
+      "beaa54d6786f351c9654db3725b11f2030cbfb45d6f6741344142c2dbdd982e2"
+    ],
+    "WINNER.PAL": [
+      768,
+      "1fa3e7fc98b70a798d943028111b939b653470e62b67b3fa7bf4be959cd20024"
+    ],
+    "SELEXIT.BM": [
+      9245,
+      "be811b77a7cb88d13ad6f40aa267bd7ad15a632b8c95f2d68a3e8906c3e47df8"
+    ],
+    "SELHEAD.BM": [
+      16186,
+      "88c2878bde496d375e735416f2ae4068121cbaca6153ecab85a8257a3cf9e29b"
+    ],
+    "OPTICON2.BM": [
+      5117,
+      "bf208d47e5bc6e3a94d483993ef9449cef26abb200a6b13f5fd7f13452d1aa51"
+    ],
+    "SELICONS.BM": [
+      5427,
+      "38168ad955375677f36773c66e7c31800dae14c08889c8ad610e6c5822bfec06"
+    ],
+    "CUPICONS.BM": [
+      8009,
+      "3edb701b4c1d77ddcc7efdb0b3b30b4d9229c83952758d5f1bdf0e11ca5e0546"
+    ],
+    "TRKNAME.BM": [
+      17961,
+      "3f81012dc0780a02125a31199b466594d0adf2f69c3a3db18461b122b51a9100"
+    ],
+    "BONUSTRK.BM": [
+      2799,
+      "c3058d28749d72a1628e0fb0988b5fd940ad19c57a3bc329c8b0c72e8f7f7e48"
+    ],
+    "CARNAMES.BM": [
+      9271,
+      "37a8bb9ea01e14aab22130eb7cbcf4a3ad77a0f665630672d67d445a1b819d3f"
+    ],
+    "SELCAR2.BM": [
+      2561,
+      "7b2f2c042b31b53f2a465346688e07438d9970a90910c2a6d1c4dbd9807981f6"
+    ],
+    "FONT2.BM": [
+      4812,
+      "d0bb2fe8e91a25f793373065a97be8551b672ea56b21a17bff138a1c78298d2c"
+    ],
+    "TABTEXT.BM": [
+      30890,
+      "961a94cf1332939cea4fe34b3913819a167a88fff907bd70e8feb1497f840368"
     ]
   }
 }
