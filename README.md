@@ -6,7 +6,7 @@ Race on **track 5** with **2, 5, 8 or 16 cars**. The same Amiga executable runs 
 
 ## SDL runtime
 
-The local RC12 build uses the SDL 1.2.15-RTG r11 development SDK and shared SDL12RTG.library 1.12. The startup log reports both the SDL version and the resident Amiga library revision. The minimum revision check remains 1.10. For a matching rebuild, pass the unpacked r11 MiniGL SDK to `build.py --sdk`.
+The local RC12 build uses the SDL 1.2.15-RTG r11 development SDK and shared SDL12RTG.library 1.12. The startup log reports both the SDL version and the resident Amiga library revision. The minimum revision check remains 1.10 for software rendering. Use the supplied 1.12 library for OpenGL. With the r11 import libraries and the older 1.10 runtime, MiniGL initialization failed on glPushMatrix and Auto selected software. Check for `Renderer=opengl` in the startup log. For a matching rebuild, pass the unpacked r11 MiniGL SDK to `build.py --sdk`.
 
 ## RC7 through RC12
 
