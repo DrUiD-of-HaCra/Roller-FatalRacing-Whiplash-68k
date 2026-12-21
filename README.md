@@ -6,11 +6,11 @@ Race on **track 5** with **2, 5, 8 or 16 cars**. The same Amiga executable runs 
 
 ## RC7 through RC12
 
-Import into a fresh directory. The importer builds frontend.bin from the local DOS artwork. F10 opens the main menu. Use arrows and Enter to choose an item. Space starts the race from the main page. Esc backs out one level. F2 opens the compact race setup and S opens Amiga Settings. In Driver, type up to 12 letters or digits and press Enter to save.
+Import into a fresh directory. The importer builds frontend.bin from the local DOS artwork. Esc or F10 opens the main menu during a race. Use arrows and Enter to choose an item. Space starts the race from the main page. Esc backs out one level and resumes play from the main menu. Select Quit to exit. F2 opens the compact race setup and S opens Amiga Settings. In Driver, type up to 12 letters or digits and press Enter to save.
 
-The menu uses the original palettes, a rotating car mesh and an elevation preview from the track. During a race H switches instruments and F1 shows timing. The map tracks the field and the starting grid shows driver labels. The chase camera follows the road during takeoff. Moving ramps account for surface flags and landing damage also applies to rivals. At the finish Enter cycles results, podium and applicable cup standings. Space continues.
+The menu uses the original palettes, a rotating car mesh and an elevation preview from the track. The upper-right FPS counter is on by default. Change Show FPS in Amiga Settings > Display and press Enter to save. H switches instruments and F1 shows the separate profiler. The map tracks the field and the starting grid shows driver labels. The chase camera follows the road during takeoff. Moving ramps account for surface flags and landing damage also applies to rivals. At the finish Enter cycles results, podium and applicable cup standings. Space continues.
 
-The interface is adapted to 320x200. Rival names are placeholders. Camera motion, AI and impacts still need side-by-side testing against DOS. The diagnostic command `Track5Cars frontcheck auto` saves 22 BMPs in a disposable game directory and simulates a finish. In OpenGL the race BMPs contain the overlay only.
+The interface is adapted to 320x200. Rival names are placeholders. Camera motion, AI and impacts still need side-by-side testing against DOS. The diagnostic command `Track5Cars frontcheck auto` saves 24 BMPs in a disposable game directory and simulates a finish. In OpenGL the race BMPs contain the overlay only.
 
 ## Earlier features
 
@@ -137,7 +137,7 @@ The public build target is the track 5 demo. The full target requires a separate
 | 9 / 0 | Cycle mip depth and the global texture cap |
 | Shift or Ctrl with 1-4 | Lower or raise the cap for background, walls, road or cars |
 | Alt+Enter | Toggle fullscreen |
-| Esc | Close the menu or quit |
+| Esc | Open menu, back or resume |
 
 ## Motivation
 

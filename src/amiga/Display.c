@@ -924,7 +924,7 @@ int drive_display( int replay, int preset, int audio )
                 }
                 if ( front && menu.open && !records_open )
                 {
-                    key = front_key( &menu, key );
+                    key = front_key( &menu, key, &running );
                     if ( key == SDLK_UNKNOWN )
                     {
                         continue;
@@ -945,14 +945,14 @@ int drive_display( int replay, int preset, int audio )
                 {
                     continue;
                 }
-                if ( key == SDLK_F10 || (menu.open && key == SDLK_ESCAPE) )
+                if ( key == SDLK_F10 || key == SDLK_ESCAPE )
                 {
                     records_open = 0;
                     menu.open = !menu.open;
                     if ( menu.open )
                     {
                         page = HOME_PAGE;
-                        choice = 8;
+                        choice = START_CHOICE;
                         menu = (struct RaceMenu){ 1, 0, track_number, selected_model, numcars == 1 ? 5 : numcars,
                                                   numcars == 1 ? MODE_COUNT : 0, half_rows * 2 + short_view, music_enabled, effects_level, music_level };
                     }
@@ -991,7 +991,7 @@ int drive_display( int replay, int preset, int audio )
                     continue;
                 }
             }
-            if ( event.type == SDL_QUIT || (event.type==SDL_KEYDOWN && event.key.keysym.sym==SDLK_ESCAPE) )
+            if ( event.type == SDL_QUIT || (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) )
             {
                 running = 0;
             }
@@ -1943,7 +1943,7 @@ int drive_display( int replay, int preset, int audio )
         if ( front_test )
         {
             failed |= check_front( screen, sample, scene, menu.open );
-            if ( sample == 21 )
+            if ( sample == 23 )
             {
                 running = 0;
             }

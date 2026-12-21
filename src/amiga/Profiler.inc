@@ -36,6 +36,7 @@ int measuring;
 static unsigned long frequency, mix_before, callback_before;
 static unsigned long frame_serial, interval_frames, last_update, frame_begin;
 static unsigned long previous_io, previous_start, frame_interval;
+static int show_fps = 1;
 static int show_profile, show_error, displayed_fps, bright, dark;
 static FILE *recording;
 static char csv_path[32], notice[60];
@@ -291,9 +292,13 @@ static void draw_profile( SDL_Surface *screen )
 {
     char buf[64];
     snprintf( buf, sizeof( buf ), " T%02d %3d FPS %s ", track_number, displayed_fps, recording ? "REC" : "   " );
-    if ( show_profile || recording )
+    if ( show_fps )
     {
         label( screen, 245, 3, buf );
+    }
+    else if ( recording )
+    {
+        label( screen, 300, 3, " REC " );
     }
     if ( show_profile )
     {

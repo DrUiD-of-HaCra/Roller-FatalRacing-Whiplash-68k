@@ -102,11 +102,11 @@ static void compact_panel( SDL_Surface *screen, const struct Race *race )
     const tCar *car = &race->motor.car;
     char text[32];
     snprintf( text, sizeof( text ), " LAP %2d ", race->lap );
-    label( screen, 286, 4, text );
-    snprintf( text, sizeof( text ), " POS %2d ", race->rank );
     label( screen, 286, 12, text );
-    snprintf( text, sizeof( text ), " CARS %d ", race->lives );
+    snprintf( text, sizeof( text ), " POS %2d ", race->rank );
     label( screen, 286, 20, text );
+    snprintf( text, sizeof( text ), " CARS %d ", race->lives );
+    label( screen, 286, 28, text );
     label( screen, 287, 168, " D " );
     label( screen, 287, 176, " R " );
     for ( int i = 0; i < 2; ++i )

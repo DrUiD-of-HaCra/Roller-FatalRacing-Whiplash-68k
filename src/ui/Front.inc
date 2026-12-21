@@ -5,7 +5,8 @@ enum { HOME_PAGE, CAR_PAGE, TRACK_PAGE, DRIVER_PAGE, TYPE_PAGE, QUICK_PAGE, SOUN
 static struct PanelSprite front_art[ART_COUNT];
 static unsigned char desk[3][64000], front_pool[128000], conversion[256];
 static SDL_Color desk_colors[3][256];
-static int page, choice = 8, editing, podium;
+enum { QUIT_CHOICE = 8, START_CHOICE };
+static int page, choice = START_CHOICE, editing, podium;
 static char original_pilot[13];
 static char pilot[13] = "PLAYER";
 static const char *drivers[] = { "SAM", "JOLLY", "MAX", "JACK", "ROB", "DAVE", "MIKE", "BILL",
@@ -176,8 +177,8 @@ static void preview_vehicle( SDL_Surface *screen, int model, float angle )
 // Reproduce the main menu's left column and moving selection icons.
 static void front_screen( SDL_Surface *screen, const struct RaceMenu *m )
 {
-    static const char *rows[] = { "CAR", "TRACK", "AMIGA SETTINGS", "RACE SETUP", "DRIVER", "GAME TYPE", "LAP RECORDS", "SOUND", "START" };
-    static const int icons[] = { 0,1,2,8,3,4,9,5,7 };
+    static const char *rows[] = { "CAR", "TRACK", "RACE SETUP", "DRIVER", "GAME TYPE", "LAP RECORDS", "SOUND", "AMIGA SETTINGS", "QUIT", "START" };
+    static const int icons[] = { 0,1,8,3,4,9,5,2,7,7 };
     static const char *modes[] = { "SINGLE RACE", "CUP ONE", "CUP TWO", "CUP THREE", "RESUME CUP" };
     const char *type = m->mode == MODE_COUNT ? "TIME TRIAL" : modes[m->mode];
     int id = m->mode >= 1 && m->mode <= 3 && m->mode != MODE_COUNT ? (m->mode-1)*8 + 1 : m->track;
@@ -185,7 +186,7 @@ static void front_screen( SDL_Surface *screen, const struct RaceMenu *m )
     front_background( screen, 0 );
     stamp_art( screen, EXIT_ART, 18, 1, -1 );
     stamp_art( screen, HEAD_ART + (page <= TYPE_PAGE ? page : 0), 88, 1, -1 );
-    stamp_art( screen, EXIT_ART + (page ? 4 : choice == 8 ? 3 : 1), page ? 31 : 26, 167, -1 );
+    stamp_art( screen, EXIT_ART + (page ? 4 : choice == START_CHOICE ? 3 : 1), page ? 31 : 26, 167, -1 );
     stamp_art( screen, ICON_ART, -2, 123, -1 );
     stamp_art( screen, ICON_ART + (m->mode == MODE_COUNT ? 7 : m->mode ? 6 : 5), 67, 123, -1 );
     stamp_art( screen, OPTION_ART + icons[choice], 38, 128, -1 );
@@ -203,7 +204,8 @@ static void front_screen( SDL_Surface *screen, const struct RaceMenu *m )
         snprintf( line, sizeof( line ), "LAPS %d  CARS %d", m->mode == MODE_COUNT ? 5 : 3, m->mode == MODE_COUNT ? 1 : m->grid );
         front_text( screen, 184, 21, line, 0x8f, 0 );
     }
-    for ( int i = 0; i < 8; ++i )
+    int spacing = page ? 11 : 10;
+    for ( int i = 0; i < (page ? 8 : START_CHOICE); ++i )
     {
         const char *text = rows[i];
         int active = i == choice;
@@ -255,9 +257,9 @@ static void front_screen( SDL_Surface *screen, const struct RaceMenu *m )
         }
         if ( active )
         {
-            video_box( screen, 3, 32 + 11 * i, 5, 6, 0xe7 );
+            video_box( screen, 3, 32 + spacing * i, 5, 6, 0xe7 );
         }
-        front_text( screen, 83, 33 + i * 11, text, active ? 0x8f : 0x89, 1 );
+        front_text( screen, 83, 33 + i * spacing, text, active ? 0x8f : 0x89, 1 );
     }
     if ( page == TRACK_PAGE && LAST_TRACK > 8 )
     {
@@ -283,14 +285,15 @@ static SDLKey front_click( struct RaceMenu *m, int x, int y )
         {
             return SDLK_ESCAPE;
         }
-        choice = 8;
+        choice = START_CHOICE;
         return SDLK_RETURN;
     }
-    if ( y < 31 || y >= 119 )
+    int spacing = page ? 11 : 10;
+    if ( y < 31 || y >= 31 + spacing * (page ? 8 : START_CHOICE) )
     {
         return SDLK_UNKNOWN;
     }
-    int row = (y-31) / 11;
+    int row = (y-31) / spacing;
     int track = ((m->track-1)/8)*8 + row + 1;
     if ( page == HOME_PAGE )
     {
@@ -321,7 +324,7 @@ static SDLKey front_click( struct RaceMenu *m, int x, int y )
 }
 
 // Handle page navigation before passing a start request to the session manager.
-static SDLKey front_key( struct RaceMenu *m, SDLKey key )
+static SDLKey front_key( struct RaceMenu *m, SDLKey key, int *running )
 {
     int enter = key == SDLK_RETURN || key == SDLK_KP_ENTER;
     int direction = key == SDLK_RIGHT || key == SDLK_DOWN ? 1 : key == SDLK_LEFT || key == SDLK_UP ? -1 : 0;
@@ -421,7 +424,7 @@ static SDLKey front_key( struct RaceMenu *m, SDLKey key )
     }
     if ( key == SDLK_UP || key == SDLK_DOWN )
     {
-        choice = (choice+9+direction) % 9;
+        choice = (choice+START_CHOICE+1+direction) % (START_CHOICE+1);
         return SDLK_UNKNOWN;
     }
     if ( key == SDLK_SPACE )
@@ -445,25 +448,31 @@ static SDLKey front_key( struct RaceMenu *m, SDLKey key )
             page = TRACK_PAGE;
             break;
         case 2:
-            return SDLK_s;
-        case 3:
             page = QUICK_PAGE;
             m->row = 0;
             break;
-        case 4:
+        case 3:
             strcpy( original_pilot, pilot );
             page = DRIVER_PAGE;
             editing = 0;
             break;
-        case 5:
+        case 4:
             page = TYPE_PAGE;
             break;
-        case 6:
+        case 5:
             return SDLK_TAB;
-        case 7:
+        case 6:
             page = SOUND_PAGE;
             editing = 0;
             break;
+        case 7:
+            return SDLK_s;
+        case QUIT_CHOICE:
+            if ( enter )
+            {
+                *running = 0;
+            }
+            return SDLK_UNKNOWN;
         default:
             return enter ? SDLK_RETURN : SDLK_UNKNOWN;
     }

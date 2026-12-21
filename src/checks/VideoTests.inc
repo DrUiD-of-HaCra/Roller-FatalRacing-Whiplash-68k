@@ -9,6 +9,18 @@ static void video_sequence( int sample )
         { SDLK_s, SDLK_LEFT, SDLK_LEFT }, { SDLK_RETURN }, { SDLK_s },
         { SDLK_ESCAPE }, { SDLK_ESCAPE }, { SDLK_UNKNOWN }
     };
+    if ( sample == 1 || sample == 12 )
+    {
+        for ( int i = 0; i < FPS_ROW; ++i )
+        {
+            test_key( SDLK_DOWN, KMOD_NONE );
+        }
+        test_key( SDLK_SPACE, KMOD_NONE );
+        for ( int i = 0; i < FPS_ROW; ++i )
+        {
+            test_key( SDLK_UP, KMOD_NONE );
+        }
+    }
     if ( sample == 8 )
     {
         SDL_Event event = { 0 };
@@ -39,6 +51,18 @@ static void video_sequence( int sample )
 // Read the private test snapshot and verify actual SDL flags after each change.
 static int verify_video( SDL_Surface *screen, const struct VideoPanel *video, int frame, int flags )
 {
+    if ( frame == 1 )
+    {
+        struct VideoSettings old = video->draft, migrated;
+        old.version = 2;
+        memmove( &old.value[FPS_ROW], &old.value[LEFT_ROW], (VIDEO_ROWS-LEFT_ROW) * sizeof( int ) );
+        if ( !put_record( "qaLegacy.cfg", &old, sizeof( old ) - sizeof( int ) ) ||
+             !read_video( "qaLegacy.cfg", &migrated ) || !show_fps ||
+             memcmp( &migrated, &video->draft, sizeof( migrated ) ) )
+        {
+            return 1;
+        }
+    }
     if ( frame == 9 )
     {
         return video->draft.value[SIZE_ROW] != 2 || video->draft.value[FULLSCREEN_ROW] != 0;
@@ -53,9 +77,11 @@ static int verify_video( SDL_Surface *screen, const struct VideoPanel *video, in
         struct VideoSettings saved;
         int size = frame == 7 ? 1 : frame == 13 ? 0 : 2;
         int full = !!(screen->flags&SDL_FULLSCREEN);
-        printf( "Video frame=%d gpu=%d size=%dx%d full=%d flags=%d\n", frame, gpu_active, video_width, video_height, full, flags );
+        printf( "Video frame=%d gpu=%d size=%dx%d full=%d flags=%d fps=%d\n",
+                frame, gpu_active, video_width, video_height, full, flags, show_fps );
         return video->open || video_width != widths[size] || video_height != heights[size] ||
                full != (frame == 7) || (flags&1) || !read_video( "qaVideo.cfg", &saved ) ||
+               saved.value[FPS_ROW] != (frame == 13) || show_fps != (frame == 13) ||
                saved.value[SIZE_ROW] != size || saved.value[FULLSCREEN_ROW] != full || saved.value[CARS_ROW];
     }
     return 0;
