@@ -52,7 +52,7 @@ static SDLKey pad_command( unsigned pressed, int menu, int intro, int finished )
 {
     if ( pressed & PLAY )
     {
-        return SDLK_F10;
+        return !intro && !menu && !finished ? SDLK_ESCAPE : SDLK_F10;
     }
     if ( menu )
     {

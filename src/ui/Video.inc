@@ -3,7 +3,9 @@ enum
 {
     SIZE_ROW, FULLSCREEN_ROW, QUALITY_ROW, DEPTH_ROW, LAND_ROW, UV_ROW, ROOF_ROW, CLOUD_ROW, RENDERER_ROW, FPS_ROW,
     LEFT_ROW, RIGHT_ROW, ROAD_ROW, CARS_ROW, BODY_ROW, OBJECT_ROW, RANGE_ROW, DISTANCE_ROW, SCENERY_ROW,
-    MODEL_ROW, FAR_ROW, MIP_ROW, ALL_ROW, BG_ROW, WALL_ROW, TRACK_ROW, CAR_ROW, PROFILE_ROW, VIDEO_ROWS
+    MODEL_ROW, FAR_ROW, MIP_ROW, ALL_ROW, BG_ROW, WALL_ROW, TRACK_ROW, CAR_ROW, PROFILE_ROW,
+    CORRECT_ROW, NAMES_ROW, BUILDINGS_ROW, GLASS_ROW, HORIZON_ROW, WALL_TEX_ROW, LAND_TEX_ROW,
+    BUILD_TEX_ROW, SHADOW_ROW, PANEL_ROW, VIEW_ROW, VIDEO_ROWS
 };
 struct VideoSettings
 {
@@ -12,12 +14,12 @@ struct VideoSettings
 };
 struct VideoPanel
 {
-    int open, row, mouse, x, y, drag;
+    int open, row, mouse, x, y, drag, selection;
     struct VideoSettings draft;
 };
 static const int widths[] = { 320, 640, 800 };
 static const int heights[] = { 200, 400, 600 };
-static const int view_range[] = { 12, 16, 24, 0 };
+static const int view_range[] = { 12, 16, 24, 0, 32 };
 static const int car_range[] = { 12, 16, 24, 32, 0 };
 static const int lod_range[] = { 6, 8, 10, 12, 16, 24, 32 };
 static const struct VideoRow
@@ -41,8 +43,8 @@ static const struct VideoRow
     { "ROAD TEXTURES", 1 },
     { "CARS", 1 },
     { "CAR TEXTURES", 1 },
-    { "SCENERY", 1 },
-    { "ROAD SECTIONS", 3, { "12", "16", "24", "AUTO" } },
+    { "MASTER SCENERY", 1 },
+    { "LOOK AHEAD", 4, { "12", "16", "24", "UNRESTRICTED", "32" } },
     { "CAR DISTANCE", 4, { "12K", "16K", "24K", "32K", "AUTO" } },
     { "SCENERY SECTIONS", 3, { "12", "16", "24", "AUTO" } },
     { "DISTANT CARS", 4, { "FULL", "SIMPLE", "SPRITE", "CHAIN", "MESH25" } },
@@ -53,7 +55,18 @@ static const struct VideoRow
     { "WALLS", 7 },
     { "ROAD", 7 },
     { "CARS", 6 },
-    { "PROFILER", 1 }
+    { "PROFILER", 1 },
+    { "PERSPECTIVE CORRECTION", 1 },
+    { "NAMES", 3, { "OFF", "ON", "PLAYERS ONLY", "OPPONENTS ONLY" } },
+    { "BUILDINGS", 1 },
+    { "GLASS WALLS", 1 },
+    { "HORIZON", 1 },
+    { "WALL TEXTURES", 1 },
+    { "GROUND TEXTURES", 1 },
+    { "BUILDING TEXTURES", 1 },
+    { "SHADOWS", 1 },
+    { "PANEL", 2, { "OFF", "RESTRICTED", "ON" } },
+    { "SCREEN SIZE", 4, { "50%", "62.5%", "75%", "87.5%", "100%" } }
 };
 
 // Convert the renderer's units back to a discrete slider position.
@@ -79,7 +92,7 @@ static int common_cap( const int *v )
 // Start from live settings, including any keyboard shortcuts used since startup.
 static struct VideoSettings video_snapshot( SDL_Surface *screen, int quality, int options )
 {
-    struct VideoSettings state = { 3 };
+    struct VideoSettings state = { 4 };
     int *v = state.value;
     v[SIZE_ROW] = video_index( video_width, widths, 3 );
     v[FULLSCREEN_ROW] = !!(screen->flags&SDL_FULLSCREEN);
@@ -90,13 +103,24 @@ static struct VideoSettings video_snapshot( SDL_Surface *screen, int quality, in
     v[ROOF_ROW] = roof_uv;
     v[CLOUD_ROW] = !limits.hide_clouds;
     v[RENDERER_ROW] = requested_gl + 1;
+    v[CORRECT_ROW] = !limits.affine;
+    v[NAMES_ROW] = name_mode;
+    v[BUILDINGS_ROW] = !limits.hide_buildings;
+    v[GLASS_ROW] = !limits.hide_glass;
+    v[HORIZON_ROW] = !limits.hide_horizon;
+    v[WALL_TEX_ROW] = !limits.flat_walls;
+    v[LAND_TEX_ROW] = !limits.flat_land;
+    v[BUILD_TEX_ROW] = !limits.flat_buildings;
+    v[SHADOW_ROW] = !limits.hide_shadows;
+    v[PANEL_ROW] = panel_hidden ? 0 : compact_hud ? 1 : 2;
+    v[VIEW_ROW] = view_size;
     v[FPS_ROW] = show_fps;
     v[PROFILE_ROW] = !!show_profile;
     for ( int i = 0; i < 6; ++i )
     {
         v[LEFT_ROW+i] = (options>>i) & 1;
     }
-    v[RANGE_ROW] = video_index( limits.road, view_range, 4 );
+    v[RANGE_ROW] = video_index( limits.road, view_range, 5 );
     v[DISTANCE_ROW] = video_index( limits.cars, car_range, 5 );
     v[SCENERY_ROW] = video_index( limits.scenery, view_range, 4 );
     v[MODEL_ROW] = limits.model;
@@ -116,22 +140,29 @@ static struct VideoSettings video_snapshot( SDL_Surface *screen, int quality, in
 // Reject corrupt settings before using any value as an index.
 static int read_video( const char *path, struct VideoSettings *state )
 {
-    if ( !get_record( path, state, sizeof( *state ) ) || state->version != 3 )
+    int *v = state->value;
+    unsigned old_size = sizeof( unsigned ) + CORRECT_ROW * sizeof( int );
+    if ( !get_record( path, state, sizeof( *state ) ) || state->version != 4 )
     {
-        int *v = state->value;
-        if ( !get_record( path, state, sizeof( *state ) - sizeof( int ) ) || state->version != 2 )
+        if ( !get_record( path, state, old_size ) || state->version != 3 )
         {
-            if ( !get_record( path, state, sizeof( *state ) - 2 * sizeof( int ) ) || state->version != 1 )
+            if ( !get_record( path, state, old_size - sizeof( int ) ) || state->version != 2 )
             {
-                return 0;
+                if ( !get_record( path, state, old_size - 2 * sizeof( int ) ) || state->version != 1 )
+                {
+                    return 0;
+                }
+                v[PROFILE_ROW-1] = v[RENDERER_ROW];
+                v[RENDERER_ROW] = 0;
             }
-            v[PROFILE_ROW-1] = v[RENDERER_ROW];
-            v[RENDERER_ROW] = 0;
+            memmove( v + LEFT_ROW, v + FPS_ROW, (CORRECT_ROW-LEFT_ROW) * sizeof( int ) );
+            v[FPS_ROW] = 1;
         }
-        // Keep the detail and texture values when inserting the display checkbox.
-        memmove( v + LEFT_ROW, v + FPS_ROW, (VIDEO_ROWS-LEFT_ROW) * sizeof( int ) );
-        v[FPS_ROW] = 1;
-        state->version = 3;
+        for ( int i = CORRECT_ROW; i < VIDEO_ROWS; ++i )
+        {
+            v[i] = i == VIEW_ROW ? 4 : 1;
+        }
+        state->version = 4;
     }
     for ( int i = 0; i < VIDEO_ROWS; ++i )
     {
@@ -155,6 +186,18 @@ static int apply_video( const int *v )
     limits.light_uv = v[UV_ROW];
     roof_uv = v[ROOF_ROW];
     limits.hide_clouds = !v[CLOUD_ROW];
+    limits.affine = !v[CORRECT_ROW];
+    name_mode = v[NAMES_ROW];
+    limits.hide_buildings = !v[BUILDINGS_ROW];
+    limits.hide_glass = !v[GLASS_ROW];
+    limits.hide_horizon = !v[HORIZON_ROW];
+    limits.flat_walls = !v[WALL_TEX_ROW];
+    limits.flat_land = !v[LAND_TEX_ROW];
+    limits.flat_buildings = !v[BUILD_TEX_ROW];
+    limits.hide_shadows = !v[SHADOW_ROW];
+    panel_hidden = !v[PANEL_ROW];
+    compact_hud = v[PANEL_ROW] != 2;
+    view_size = v[VIEW_ROW];
     show_fps = v[FPS_ROW];
     show_profile = v[PROFILE_ROW];
     measuring = show_profile || recording;
@@ -179,10 +222,19 @@ static int apply_video( const int *v )
     return options;
 }
 
+// Keep serialized row identifiers stable while grouping only Amiga-specific controls.
+static const int amiga_rows[] = {
+    FULLSCREEN_ROW, QUALITY_ROW, DEPTH_ROW, LAND_ROW, UV_ROW, ROOF_ROW, RENDERER_ROW, FPS_ROW,
+    LEFT_ROW, RIGHT_ROW, CARS_ROW, OBJECT_ROW, DISTANCE_ROW, SCENERY_ROW, MODEL_ROW, FAR_ROW, PROFILE_ROW,
+    MIP_ROW, ALL_ROW, BG_ROW, WALL_ROW, TRACK_ROW, CAR_ROW
+};
+enum { AMIGA_ROWS = sizeof( amiga_rows ) / sizeof( amiga_rows[0] ) };
+static const int tab_start[] = { 0, 8, 17, AMIGA_ROWS };
+
 // Move the global and per-group caps together without requesting absent levels.
 static void video_edit( struct VideoPanel *panel, int value )
 {
-    int row = panel->row;
+    int row = amiga_rows[panel->row];
     int *v = panel->draft.value;
 #ifndef SWITCHABLE_Z
     if ( row == DEPTH_ROW )
@@ -219,29 +271,27 @@ static void video_edit( struct VideoPanel *panel, int value )
     v[ALL_ROW] = common_cap( v );
 }
 
-static const int tab_start[] = { SIZE_ROW, LEFT_ROW, MODEL_ROW, VIDEO_ROWS };
-
 // Locate the active tab using the same boundaries as pointer input.
 static int video_tab( int row )
 {
-    return row < LEFT_ROW ? 0 : row < MODEL_ROW ? 1 : 2;
+    return row < tab_start[1] ? 0 : row < tab_start[2] ? 1 : 2;
 }
 
 // Step checkboxes, named choices and sliders with the keyboard or controller.
 static void video_key( struct VideoPanel *panel, SDLKey key )
 {
-    int row = panel->row;
+    int row = amiga_rows[panel->row];
     int current = panel->draft.value[row];
     int last = video_rows[row].last;
     panel->mouse = 0;
     panel->drag = 0;
     if ( key == SDLK_TAB || key == SDLK_s )
     {
-        panel->row = tab_start[(video_tab( row )+1)%3];
+        panel->row = tab_start[(video_tab( panel->row )+1)%3];
     }
     else if ( key == SDLK_UP || key == SDLK_DOWN )
     {
-        panel->row = (row + VIDEO_ROWS + (key == SDLK_UP ? -1 : 1)) % VIDEO_ROWS;
+        panel->row = (panel->row + AMIGA_ROWS + (key == SDLK_UP ? -1 : 1)) % AMIGA_ROWS;
     }
     else if ( key == SDLK_LEFT || key == SDLK_RIGHT || key == SDLK_SPACE )
     {
@@ -289,9 +339,9 @@ static SDLKey video_pointer( struct VideoPanel *panel, const SDL_Event *event )
             if ( row < tab_start[tab+1] )
             {
                 panel->row = row;
-                if ( video_rows[row].last == 1 )
+                if ( video_rows[amiga_rows[row]].last == 1 )
                 {
-                    video_edit( panel, !panel->draft.value[row] );
+                    video_edit( panel, !panel->draft.value[amiga_rows[row]] );
                 }
                 else if ( x >= 150 )
                 {
@@ -302,7 +352,7 @@ static SDLKey video_pointer( struct VideoPanel *panel, const SDL_Event *event )
     }
     if ( panel->drag )
     {
-        video_edit( panel, ((x-154)*video_rows[panel->row].last+44) / 88 );
+        video_edit( panel, ((x-154)*video_rows[amiga_rows[panel->row]].last+44) / 88 );
     }
     return SDLK_UNKNOWN;
 }
@@ -310,12 +360,12 @@ static SDLKey video_pointer( struct VideoPanel *panel, const SDL_Event *event )
 // Draw the active page and its staged values over the paused scene.
 static void draw_video( SDL_Surface *screen, const struct VideoPanel *panel )
 {
-    static const char *tabs[] = { "DISPLAY", "DETAIL", "TEXTURES" };
+    static const char *tabs[] = { "DISPLAY", "RENDERER", "MIPMAPS" };
     int page = video_tab( panel->row );
     video_box( screen, 9, 6, 302, 189, 0x70 );
     video_box( screen, 9, 6, 302, 1, 0xe7 );
     video_box( screen, 9, 194, 302, 1, 0xe7 );
-    game_title( screen, 11, "VIDEO OPTIONS", 0 );
+    game_title( screen, 11, "AMIGA SETTINGS", 0 );
     label( screen, 23, 16, gpu_active ? (quark_active ? " QUARKTEX NG " : " OPENGL ") : " CPU " );
     label( screen, 254, 16, " TAB NEXT " );
     for ( int i = 0; i < 3; ++i )
@@ -326,8 +376,9 @@ static void draw_video( SDL_Surface *screen, const struct VideoPanel *panel )
     for ( int i = tab_start[page]; i < tab_start[page+1]; ++i )
     {
         int y = 43 + 12 * (i-tab_start[page]);
-        const struct VideoRow *item = video_rows + i;
-        int n = panel->draft.value[i];
+        int id = amiga_rows[i];
+        const struct VideoRow *item = video_rows + id;
+        int n = panel->draft.value[id];
         if ( panel->row == i )
         {
             video_box( screen, 16, y, 286, 12, 0x91 );
@@ -358,7 +409,7 @@ static void draw_video( SDL_Surface *screen, const struct VideoPanel *panel )
             {
                 strcpy( text, "CUSTOM" );
             }
-            else if ( i >= ALL_ROW )
+            else if ( id >= ALL_ROW && id <= CAR_ROW )
             {
                 snprintf( text, sizeof( text ), "%d", 1 << n );
             }
@@ -369,7 +420,7 @@ static void draw_video( SDL_Surface *screen, const struct VideoPanel *panel )
             label( screen, 253, y + 4, text );
         }
     }
-    int row = panel->row;
+    int row = amiga_rows[panel->row];
     int cpu = (row >= DEPTH_ROW && row <= ROOF_ROW) || (row >= MIP_ROW && row <= CAR_ROW);
     label( screen, 25, 165, row == RENDERER_ROW ? " AUTO TRIES OPENGL THEN SOFTWARE   LAUNCHER SETS STARTUP " :
            cpu && gpu_active ? " CPU RASTERIZER ONLY " :

@@ -198,13 +198,15 @@ static void draw_sprite( tPolyParams *face, const float *z, const struct SpriteT
     startsx[1] = startsx[2] = startsy[0] = startsy[1] = 0;
 }
 
-// Rotate the selected original car in a private 176 by 112 preview.
-const unsigned char *garage_model( int model_id, float angle )
+// Rotate the selected original car in a preview that fits the existing race buffer.
+const unsigned char *garage_model( int model_id, float angle, int large )
 {
 #ifdef NO_ZBUFFER
     return NULL;
 #else
     const tCarDesign *model = &CarDesigns[model_id];
+    int width = large ? 320 : 176;
+    int height = large ? 200 : 112;
     float c = cosf( angle ), s = sinf( angle );
     tPoint xy[88];
     float depths[88];
@@ -215,9 +217,9 @@ const unsigned char *garage_model( int model_id, float angle )
         float z = c * v.fX + s * v.fY;
         float up = v.fZ - 220;
         depths[i] = 3300 + z * 0.94f - up * 0.342f;
-        float scale = 258 / depths[i];
-        xy[i].x = (int)( 88 + (s*v.fX-c*v.fY) * scale );
-        xy[i].y = (int)( 56 - (up*0.94f+z*0.342f) * scale );
+        float scale = (large ? 462 : 258) / depths[i];
+        xy[i].x = (int)( width / 2 + (s*v.fX-c*v.fY) * scale );
+        xy[i].y = (int)( height / 2 - (up*0.94f+z*0.342f) * scale );
     }
     extern int sending;
     int old_send = sending, old_mips = mip_limit;
@@ -237,14 +239,14 @@ const unsigned char *garage_model( int model_id, float angle )
     struct SpanStats *saved_stats = current_stats;
     current_stats = &scratch;
 #endif
-    bounds = (struct Rows){ 0, 112, 0, 176 };
+    bounds = (struct Rows){ 0, height, 0, width };
     half_rows = 0;
-    winw = 176;
-    winh = 112;
+    winw = width;
+    winh = height;
     scrptr = pixels;
     depth_priority = 0;
-    memset( pixels, 0, 176 * 112 );
-    memset( depth_buffer, 0, 176 * 112 * sizeof( depth_buffer[0] ) );
+    memset( pixels, 0, width * height );
+    memset( depth_buffer, 0, width * height * sizeof( depth_buffer[0] ) );
     for ( int i = 0; i < model->byNumPols; ++i )
     {
         const tPolygon *polygon = &model->pPols[i];
@@ -281,7 +283,7 @@ const unsigned char *garage_model( int model_id, float angle )
 #endif
 #ifdef SPAN_STATS
     current_stats = saved_stats;
-    memset( span_written, 0, 176 * 112 * sizeof( span_written[0] ) );
+    memset( span_written, 0, width * height * sizeof( span_written[0] ) );
 #endif
     sending = old_send;
     mip_limit = old_mips;

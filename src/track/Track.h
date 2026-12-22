@@ -58,9 +58,11 @@ enum { LAND_AUTO, LAND_ROWS, LAND_COLUMNS, LAND_ADAPT, LAND_FRONT, LAND_MODES };
 struct RenderLimits
 {
     int road, cars, scenery, model, threshold, hide_clouds, terrain_mode, light_uv;
+    int affine, hide_buildings, hide_glass, hide_horizon, flat_walls, flat_land, flat_buildings, hide_shadows;
 };
 
 extern struct RenderLimits limits;
+extern int race_scale;
 extern int terrain_rows, terrain_width, terrain_active;
 
 // Cycle one display option and return its short on-screen label.
@@ -114,7 +116,10 @@ void chase_toggle( void );
 // Temporarily look back while the driver holds the rear-view key.
 void chase_rear( int active );
 
-// Render the recorded car and camera poses on TRACK5.
+// Render the edited GSS replay and report the active camera record.
+const unsigned char *show_intro_frame( int frame, int options, int *section, int *cut );
+
+// Render the fixed reference view on TRACK5.
 const unsigned char *intro_frame( int frame, int options, int *section );
 
 // Read the engine speed of the driver followed by the intro.

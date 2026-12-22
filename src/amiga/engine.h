@@ -1,5 +1,9 @@
 #include <SDL/SDL.h>
 #include <stdio.h>
+#include <string.h>
+
+static const Uint8 *opening_pcm;
+static int opening_left;
 
 #include "Music.inc"
 #include "ExtraSounds.inc"
@@ -77,6 +81,15 @@ static void effects_frame( void )
 // Fill an AHI signed stereo buffer, interpolating the original mono effects.
 static void mix( void *unused, Uint8 *buffer, int length )
 {
+    if ( opening_pcm )
+    {
+        int n = opening_left < length ? opening_left : length;
+        memcpy( buffer, opening_pcm, n );
+        memset( buffer + n, 0, length - n );
+        opening_pcm += n;
+        opening_left -= n;
+        return;
+    }
     unsigned long mix_begin = profile_time( );
     Uint32 now = SDL_GetTicks( );
     if ( callbacks && now - previous_callback > longest_gap )

@@ -224,6 +224,22 @@
     "TABTEXT.BM": [
       30890,
       "961a94cf1332939cea4fe34b3913819a167a88fff907bd70e8feb1497f840368"
+    ],
+    "GREMLIN.BM": [
+      144778,
+      "dda7d4a7a280acc5d41a14faa13558b34cca19f2f7e8b2adaf2975f23e83456b"
+    ],
+    "GREMLIN.PAL": [
+      768,
+      "256694a406cd1d0188da3dda52f76d3082f98ee125514aafd6e81b34d58b38c1"
+    ],
+    "IPLOGO.BM": [
+      45922,
+      "ddea0b4fc152e194d5953f6c8a044e084a6a60ae0c7e2ab9a3a78f3fed91edba"
+    ],
+    "IPLOGO.PAL": [
+      768,
+      "28a078b0a2ffab156eeb795141a6fa2c7b84f474296132bf8613a643ea3df977"
     ]
   }
 }

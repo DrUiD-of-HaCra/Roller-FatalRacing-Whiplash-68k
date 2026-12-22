@@ -18,9 +18,7 @@ static void circuit_preview( SDL_Surface *screen, int id )
         {
             int x = 14 + points[i][0] + dx * j / steps;
             int y = 9 + points[i][1] + dy * j / steps;
-            unsigned char *pixel = (unsigned char *)screen->pixels + y * screen->pitch + x;
-            *pixel = i < 4 ? 0x91 : 0xe7;
-            pixel[1] = *pixel;
+            video_box( screen, x, y, 2, 1, i < 4 ? 0x91 : 0xe7 );
         }
     }
 }
@@ -31,14 +29,13 @@ static void team_preview( SDL_Surface *screen, int model, int center, int top )
     const struct PanelSprite *icon = car_icons + model;
     for ( int y = 0; y < icon->h && top + y < 200; ++y )
     {
-        unsigned char *dst = (unsigned char *)screen->pixels + (top+y)*screen->pitch;
         for ( int x = 0; x < icon->w; ++x )
         {
             int column = center - icon->w / 2 + x;
             unsigned c = icon->data[y*icon->w+x];
             if ( c && (unsigned)column < 320 )
             {
-                dst[column] = c;
+                ui_pixel( screen, column, top + y, c );
             }
         }
     }
@@ -47,11 +44,8 @@ static void team_preview( SDL_Surface *screen, int model, int center, int top )
 // Show saved solo records from the current installation without starting a race.
 static void record_board( SDL_Surface *screen )
 {
-    for ( int y = 8; y < 193; ++y )
-    {
-        unsigned char *dst = (unsigned char *)screen->pixels + y * screen->pitch;
-        memset( dst + 9, y == 8 || y == 192 ? 0xe7 : 0x70, 302 );
-    }
+    video_box( screen, 9, 8, 302, 185, 0xe7 );
+    video_box( screen, 9, 9, 302, 183, 0x70 );
     game_title( screen, 16, "LAP RECORDS", 0 );
     for ( int id = FIRST_TRACK; id <= LAST_TRACK; ++id )
     {

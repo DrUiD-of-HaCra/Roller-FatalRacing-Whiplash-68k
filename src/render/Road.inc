@@ -77,6 +77,10 @@ static void draw_terrain( struct Strip *strip, int s, int next )
 // Draw both types of roof and join the banks to their rotated wall tops.
 static void draw_walls( int s, int next, int mask, int glass )
 {
+    if ( glass && limits.hide_glass )
+    {
+        return;
+    }
     OBJECT_STATS( WALL_OBJ, s, view_depth( road[s][1] ) );
     for ( int side = 0; side < 2; ++side )
     {
@@ -103,7 +107,7 @@ static void draw_walls( int s, int next, int mask, int glass )
             draw_track_quad( cap, material[next][5], track_uv[next][5], MIP_WALLS );
         }
         const float *roof[] = { walls[next][0].top, walls[next][1].top, walls[s][1].top, walls[s][0].top };
-        perspective_uv = textures && material[s][5] < 512 ? (roof_uv ? 1 : -1) : 0;
+        perspective_uv = !limits.flat_walls && material[s][5] < 512 ? (roof_uv ? 1 : -1) : 0;
         reflect_uv( track_uv[s][5] );
         draw_quad( roof, material[s][5], MIP_WALLS );
         reflect_uv( track_uv[s][5] );
@@ -208,6 +212,10 @@ static int visible_marks( void )
 // Draw the buildings assigned to one visible section.
 static void draw_structures( int s, unsigned flags )
 {
+    if ( limits.hide_buildings )
+    {
+        return;
+    }
     OBJECT_STATS( BUILDING_OBJ, s, view_depth( road[s][1] ) );
     for ( int f = structure_start[s]; (flags&128) && f < structure_start[s+1]; ++f )
     {
@@ -217,7 +225,16 @@ static void draw_structures( int s, unsigned flags )
         }
         const struct StructureFace *face = &structures[f];
         const float *points[] = { face->corners[0], face->corners[1], face->corners[2], face->corners[3] };
-        draw_track_quad( points, face->surface, face->flags, MIP_BG );
+        int surface = face->surface;
+        if ( limits.flat_buildings && (surface < 512 || surface >= EXPLICIT_MAP) )
+        {
+            surface = 512 + (surface&255);
+        }
+        else if ( surface < 512 )
+        {
+            surface = EXPLICIT_MAP + (surface >= 256 ? 17*257+(surface&255) : surface);
+        }
+        draw_track_quad( points, surface, face->flags, MIP_BG );
     }
 }
 
@@ -231,6 +248,11 @@ static void draw( int mask )
     bounds = visibility ? spans[SKY_ID] : full_rows;
     for ( int y = bounds.first + (half_rows&bounds.first); y < bounds.stop; y += 1 + half_rows )
     {
+        if ( limits.hide_horizon )
+        {
+            memset( pixels + y * 320, 0x91, 320 );
+            continue;
+        }
         float up = sky_up + axes[1][1] * (84-y);
         if ( fabsf( axes[0][1] ) < 0.0001f )
         {
@@ -525,7 +547,7 @@ static void draw( int mask )
         // Shade the completed road before drawing the entire field.
         for ( int i = 0; i < car_count; ++i )
         {
-            if ( cars[i].count && !flight_path[cars[i].section].gap && !(playing_intro && cars[i].airborne) )
+            if ( !limits.hide_shadows && cars[i].count && !flight_path[cars[i].section].gap && !(playing_intro && cars[i].airborne) )
             {
                 unsigned long raster = begin_stage( );
                 depth_priority = far - cars[i].draw_at;

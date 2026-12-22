@@ -66,13 +66,12 @@ static void instruments( SDL_Surface *screen, const tCar *car )
     const unsigned char *src = dial->data;
     for ( int y = 0; y < dial->h; ++y )
     {
-        unsigned char *dst = (unsigned char *)screen->pixels + (128+y)*screen->pitch + 240;
         for ( int x = 0; x < dial->w; ++x )
         {
             unsigned char pixel = *src++;
             if ( pixel )
             {
-                dst[x] = colors[pixel];
+                ui_pixel( screen, 240 + x, 128 + y, colors[pixel] );
             }
         }
     }
@@ -94,7 +93,7 @@ static void instruments( SDL_Surface *screen, const tCar *car )
     }
 }
 
-static int compact_hud = 1;
+static int compact_hud = 1, panel_hidden, name_mode = 1, view_size = 4;
 
 // Keep the DOS compact instruments clear of the lower left circuit map.
 static void compact_panel( SDL_Surface *screen, const struct Race *race )
@@ -130,11 +129,11 @@ static void hud( SDL_Surface *screen, const struct Race *race )
 {
     char line[80];
     const tCar *car = &race->motor.car;
-    if ( compact_hud )
+    if ( !panel_hidden && compact_hud )
     {
         compact_panel( screen, race );
     }
-    else
+    else if ( !panel_hidden )
     {
         panel_block( screen, 21, 0, 8 );
         int digit = 22 + race->rank % 10;
@@ -199,14 +198,10 @@ static void hud( SDL_Surface *screen, const struct Race *race )
         }
         snprintf( line, sizeof( line ), " START IN %d ", count );
         label( screen, 136, 65, line );
-        for ( int y = 50; y < 60; ++y )
+        video_box( screen, 140, 50, 40, 10, dark );
+        for ( int j = 0; j < count; ++j )
         {
-            unsigned char *dst = (unsigned char *)screen->pixels + y * screen->pitch + 140;
-            memset( dst, dark, 40 );
-            for ( int j = 0; j < count; ++j )
-            {
-                memset( dst + 2 + 13*j, bright, 10 );
-            }
+            video_box( screen, 142 + 13 * j, 50, 10, 10, bright );
         }
     }
     else if ( race->elapsed < 1 )

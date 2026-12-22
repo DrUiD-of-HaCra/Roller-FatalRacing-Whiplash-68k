@@ -79,10 +79,10 @@ static int replay_car( struct IntroCar *car, const unsigned char *p, int model )
     return 1;
 }
 
-// Read the RPM byte of driver 6 from the selected GSS record.
+// Read the RPM byte of the driver currently on screen.
 float intro_rpm( int frame )
 {
-    return replay_data[833+frame*496+6*30+24] / 255.0f;
+    return replay_data[833+frame*496+intro_driver*30+24] / 255.0f;
 }
 
 // Clip the camera car in world space when its origin is behind the near plane.
@@ -102,8 +102,80 @@ static void draw_camera_car( int driver, const struct IntroCar *pose )
     draw_close_model( driver, pose->model, world );
 }
 
-// Draw the original replay using the same geometry and depth buffer as live play.
-const unsigned char *intro_frame( int frame, int options, int *section )
+// Find the last six-byte DOS camera record at or before the requested frame.
+static int replay_cut( int frame )
+{
+    int count = replay_data[604];
+    if ( count > 100 )
+    {
+        return -1;
+    }
+    for ( int i = count - 1; i >= 0; --i )
+    {
+        const unsigned char *p = replay_data + 4 + 6 * i;
+        if ( !p[4] && !p[5] && (p[2] + p[3]*256) <= frame && p[1] < 16 )
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// Select the nearest track tower and apply its lens and movement flags.
+static int tower_camera( const struct IntroCar *car )
+{
+    int best = track_count, tower = -1;
+    for ( int i = 0; i < track_count; ++i )
+    {
+        if ( scenery[i].kind < 256 )
+        {
+            continue;
+        }
+        int distance = abs( car->section - i );
+        if ( distance > track_count / 2 )
+        {
+            distance = track_count - distance;
+        }
+        if ( distance < best )
+        {
+            tower = i;
+            best = distance;
+        }
+    }
+    if ( tower < 0 )
+    {
+        return 0;
+    }
+    const struct Scenery *station = &scenery[tower];
+    int lens = (station->kind-256) / 16;
+    static const float focal[] = { 200, 120, 75, 500, 750 };
+    zoom = lens <= 4 ? focal[lens] : 200;
+    memcpy( eye, station->center, sizeof( eye ) );
+    const float *target = car->center;
+    int mode = station->kind & 15;
+    if ( mode == 1 )
+    {
+        target = input_rows[section_index( tower - 2 )].center;
+    }
+    else if ( mode == 4 )
+    {
+        memcpy( eye, target, sizeof( eye ) );
+        eye[1] += 128 * input_rows[tower].height;
+    }
+    else if ( mode == 3 || mode == 5 )
+    {
+        float factor = mode == 3 ? 0.25f : 2560 / fmaxf( 1, path_distance( eye, target ) );
+        for ( int k = 0; k < 3; ++k )
+        {
+            eye[k] = target[k] + (eye[k]-target[k]) * factor;
+        }
+    }
+    aim_camera( target );
+    return 1;
+}
+
+// Keep the fixed chase path for visibility maps and historical benchmark comparisons.
+static const unsigned char *render_intro( int frame, int options, int *section, int *cut )
 {
     if ( track_number != 5 || frame < 1 || frame > INTRO_LAST || !load_intro( ) )
     {
@@ -111,7 +183,18 @@ const unsigned char *intro_frame( int frame, int options, int *section )
     }
     unsigned long cam = begin_stage( );
     playing_intro = 1;
-    visibility = z_mode == Z_FULL && !limits.road && !limits.scenery && !limits.cars &&
+    static int previous_cut = -2, previous_frame;
+    int index = cut ? replay_cut( frame ) : -1;
+    const unsigned char *shot = index >= 0 ? replay_data + 4 + index * 6 : NULL;
+    int mode = shot ? shot[0] : 1;
+    intro_driver = shot ? shot[1] : 6;
+    if ( cut )
+    {
+        *cut = index;
+    }
+    visibility = !cut && !limits.hide_buildings && !limits.hide_glass && !limits.hide_horizon &&
+                 !limits.hide_shadows && !limits.flat_buildings && !limits.flat_walls && !limits.flat_land &&
+                 !limits.affine && z_mode == Z_FULL && !limits.road && !limits.scenery && !limits.cars &&
                  !limits.hide_clouds && !limits.light_uv && limits.terrain_mode == LAND_AUTO && limits.model == MODEL_FULL && masks_ready && options == 63 && roof_uv &&
                  track_count == SECTION5 && structure_start[track_count] == 392 ? mask_bits : NULL;
 #ifndef MAKE_VISIBILITY
@@ -127,9 +210,9 @@ const unsigned char *intro_frame( int frame, int options, int *section )
     const unsigned char *block = replay_data + 833 + 496 * frame;
     unsigned field = visibility ? spans[SKY_ID].test * 256 + spans[SKY_ID].limit : 65535;
     // Exclude the same sections as prepare_car before decoding six trigonometric terms.
-    int focus = abs( replay_short( block + 6 * 30 + 12 ) );
-    first_section = focus - 6;
-    last_section = focus + 40;
+    int focus = abs( replay_short( block + intro_driver * 30 + 12 ) );
+    first_section = focus - (mode == 6 || mode == 4 ? 40 : 6);
+    last_section = focus + (mode == 6 ? 6 : 40);
     if ( focus >= SECTION5 )
     {
         return NULL;
@@ -157,14 +240,31 @@ const unsigned char *intro_frame( int frame, int options, int *section )
             return NULL;
         }
     }
-    focus_section = recorded[6].section;
+    const struct IntroCar *car = &recorded[intro_driver];
+    focus_section = car->section;
     *section = focus_section;
-    if ( frame == 1 )
+    if ( frame == 1 || previous_cut != index || (cut && frame < previous_frame) )
     {
         chase_reset( );
     }
-    chase_camera( recorded[6].center, recorded[6].basis[0], recorded[6].basis[2], recorded[6].normal, recorded[6].airborne );
-    zoom = 120;
+    previous_cut = index;
+    previous_frame = frame;
+    if ( mode == 0 || mode == 6 )
+    {
+        mounted_camera( car, mode == 6 );
+        field &= ~(1u<<intro_driver);
+    }
+    else if ( mode != 4 || !tower_camera( car ) )
+    {
+        int saved = close_view;
+        if ( cut )
+        {
+            close_view = mode == 3;
+        }
+        chase_camera( car->center, car->basis[0], car->basis[2], car->normal, car->airborne );
+        close_view = saved;
+        zoom = 120;
+    }
     extra_count = 0;
     car_count = 16;
     for ( int i = 0; i < car_count; ++i )
@@ -190,8 +290,24 @@ const unsigned char *intro_frame( int frame, int options, int *section )
     end_stage( PREP, prep );
     unsigned long scene = begin_stage( );
     draw( options & 3 );
+    if ( mode == 6 && (detail&1) )
+    {
+        draw_camera_car( intro_driver, car );
+    }
     end_stage( SCENE, scene );
     return pixels;
+}
+
+// Render one frame using the camera edit stored in the replay header.
+const unsigned char *show_intro_frame( int frame, int options, int *section, int *cut )
+{
+    return render_intro( frame, options, section, cut );
+}
+
+// Draw the fixed reference view used to build the visibility masks.
+const unsigned char *intro_frame( int frame, int options, int *section )
+{
+    return render_intro( frame, options, section, NULL );
 }
 
 #ifdef SPAN_STATS

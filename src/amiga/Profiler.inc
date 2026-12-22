@@ -262,6 +262,11 @@ static void finish_frame( int section, int lap, int fullscreen )
 // Print readable three by five pixel glyphs using the current palette.
 static void label( SDL_Surface *screen, int x, int y, const char *text )
 {
+    if ( screen->w == 640 )
+    {
+        native_text( screen, x * 2, y * 2 - 1, text, 8, 12, bright, 1 );
+        return;
+    }
     static const char keys[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.-/";
     static const unsigned short glyphs[] = {
 31599, 11415, 29671, 29647, 23497, 31183, 31215, 29257, 31727, 31695, 11245, 27566, 14627, 27502, 31143, 31140, 14699, 23533, 29847, 4714, 23469, 18727, 24557, 24573, 11114, 27556, 11131, 27565, 14478, 29842, 23407, 23402, 23421, 23213, 23186, 29351, 2, 448, 4772
@@ -302,10 +307,7 @@ static void draw_profile( SDL_Surface *screen )
     }
     if ( show_profile )
     {
-        for ( int y = 12; y < 151; ++y )
-        {
-            memset( (unsigned char *)screen->pixels + y*screen->pitch + 163, dark, 156 );
-        }
+        video_box( screen, 163, 12, 156, 139, dark );
         snprintf( buf, sizeof( buf ), "FRAME %lu.%02lu MS  CMD %lu  POLY %lu", view[METRICS]/1000, view[METRICS]%1000/10, view_commands, view_polys );
         label( screen, 167, 16, buf );
         for ( int i = 0; i <= METRICS; ++i )

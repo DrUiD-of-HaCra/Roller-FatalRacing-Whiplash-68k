@@ -2,7 +2,7 @@
 int check_solo( void )
 {
     struct RaceMenu menu = { 1, 0, 5, 0, 5, 0, 0, 0, 4, 4 };
-    if ( pad_command( PLAY, 0, 0, 0 ) != SDLK_F10 ||
+    if ( pad_command( PLAY, 0, 0, 0 ) != SDLK_ESCAPE ||
          pad_command( BLUE, 1, 0, 0 ) != SDLK_ESCAPE ||
          pad_command( GREEN, 0, 0, 0 ) != SDLK_F3 ||
          pad_command( YELLOW, 0, 0, 0 ) != SDLK_BACKSPACE ||

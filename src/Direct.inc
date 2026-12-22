@@ -1,11 +1,12 @@
 #include <string.h>
 
+enum { PLANE_COUNT = 90 };
 static int active;
-static int bounds[40][4], background = -1;
+static int bounds[PLANE_COUNT][4], background = -1;
 
-static GLuint planes[40];
+static GLuint planes[PLANE_COUNT];
 static unsigned int lut[256], block[4096];
-static unsigned char saved[40][4096], valid[40];
+static unsigned char saved[PLANE_COUNT][4096], valid[PLANE_COUNT];
 
 // Clear the race background once and omit matching margins from the sky tiles.
 static void sky_color( int index )
@@ -35,7 +36,7 @@ void end_direct( void )
 {
     if ( active )
     {
-        glDeleteTextures( 40, planes );
+        glDeleteTextures( PLANE_COUNT, planes );
         finish_gl( );
 #ifdef SDL_RENDERER
         free_staging( );
@@ -103,7 +104,7 @@ int open_direct( struct Window *window )
         lut[i] = (color<<8) | 255;
     }
     memset( valid, 0, sizeof( valid ) );
-    glGenTextures( 40, planes );
+    glGenTextures( PLANE_COUNT, planes );
 #ifdef SDL_RENDERER
     extern int video_width, video_height;
     glViewport( 0, 0, video_width, video_height );
@@ -118,17 +119,27 @@ int open_direct( struct Window *window )
 }
 
 // Draw only nonempty blocks and retain unchanged textures between frames.
-static void plane( const unsigned char *pixels, int pitch, int overlay )
+static void plane( const unsigned char *pixels, int pitch, int overlay, int scale )
 {
     glDisable( GL_DEPTH_TEST );
     glEnable( GL_TEXTURE_2D );
     glColor4f( 1, 1, 1, 1 );
-    for ( int i = 0; i < 20; ++i )
+    // Opaque 640 screens share texture slots with the keyed race overlay.
+    static int previous_opaque;
+    int opaque = scale == 2 && !overlay;
+    if ( opaque != previous_opaque )
+    {
+        memset( valid, 0, sizeof( valid ) );
+        previous_opaque = opaque;
+    }
+    int columns = 5 * scale;
+    int count = scale == 2 ? 70 : 20;
+    for ( int i = 0; i < count; ++i )
     {
         int id = i + overlay * 20;
-        int x = i % 5 * 64;
-        int y = i / 5 * 64;
-        int rows = y == 192 ? 8 : 64;
+        int x = i % columns * 64;
+        int y = i / columns * 64;
+        int rows = 200 * scale - y < 64 ? 200 * scale - y : 64;
         int *box = bounds[id];
         int changed = !valid[id];
         for ( int j = 0; j < rows; ++j )
@@ -194,7 +205,7 @@ static void plane( const unsigned char *pixels, int pitch, int overlay )
             int u = box[j == 1 || j == 2 ? 2 : 0];
             int v = box[j >= 2 ? 3 : 1];
             glTexCoord2f( u / 64.f, (float)( v ) / rows );
-            glVertex3f( (x+u) / 160.f - 1, 1 - (y+v) / 100.f, 0 );
+            glVertex3f( (x+u) / (160.f*scale) - 1, 1 - (y+v) / (100.f*scale), 0 );
         }
         glEnd( );
     }
@@ -214,7 +225,9 @@ void front_palette( const SDL_Color *colors )
 // Present exactly once per frame, with optional readback in the QA build only.
 void present_direct( const unsigned char *pixels, int pitch, int intro, int sample )
 {
-    if ( intro )
+    // Modes 2 and 3 use the 640-pixel surface, opaque and keyed respectively.
+    int overlay = intro == 0 || intro == 3;
+    if ( !overlay )
     {
         if ( background != -1 )
         {
@@ -223,7 +236,7 @@ void present_direct( const unsigned char *pixels, int pitch, int intro, int samp
         }
         glClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT );
     }
-    plane( pixels, pitch, !intro );
+    plane( pixels, pitch, overlay, intro >= 2 ? 2 : 1 );
 #ifdef DIRECT_QA
     if ( sample == 0 || sample == 25 || sample == 49 )
     {

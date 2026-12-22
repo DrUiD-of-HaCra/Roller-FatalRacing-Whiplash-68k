@@ -241,7 +241,7 @@ static void prepare_car( struct PreparedCar *car, float progress, float lane )
     car->near_body = 0;
     car->sprite = NULL;
     car->reduced = 0;
-    int rival = driver != (playing_intro ? 6 : 0);
+    int rival = driver != (playing_intro ? intro_driver : 0);
     if ( rival && limits.cars && car->distance > limits.cars * 1000 )
     {
         return;

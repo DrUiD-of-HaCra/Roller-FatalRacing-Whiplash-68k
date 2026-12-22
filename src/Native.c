@@ -111,12 +111,27 @@ void render_native( int count, int layers, int first, unsigned char **tiles, uns
         bind_tile( i );
     }
 #ifdef DIRECT
+#ifdef SDL_RENDERER
+    extern int race_scale, video_width, video_height;
+    if ( race_scale < 8 )
+    {
+        int width = video_width * race_scale / 8;
+        int height = video_height * race_scale / 8;
+        glViewport( (video_width-width) / 2, (video_height-height) / 2, width, height );
+    }
+#endif
     sky_color( image[199*320+160] );
     glClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT );
-    plane( image, 320, 0 );
+    plane( image, 320, 0, 1 );
     draw_grid( count );
 #ifdef FLAT_MESH
     draw_bodies( );
+#endif
+#ifdef SDL_RENDERER
+    if ( race_scale < 8 )
+    {
+        glViewport( 0, 0, video_width, video_height );
+    }
 #endif
 #else
     draw_grid( count );

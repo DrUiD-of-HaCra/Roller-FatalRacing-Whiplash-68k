@@ -59,14 +59,15 @@ int track_preview( int id, unsigned char points[][2], short *altitude )
         return 0;
     }
     double scale = 56 / extent;
+    double precision = altitude ? 4 : 1;
     for ( int i = 0; i < count; ++i )
     {
         if ( altitude )
         {
             altitude[i] = (short)( height[i] * scale * 8 );
         }
-        points[i][0] = (unsigned char)( 30 + (x[i]-(left+right)*0.5) * scale );
-        points[i][1] = (unsigned char)( 30 - (z[i]-(low+high)*0.5) * scale );
+        points[i][0] = (unsigned char)( (30 + (x[i]-(left+right)*0.5) * scale) * precision );
+        points[i][1] = (unsigned char)( (30 - (z[i]-(low+high)*0.5) * scale) * precision );
     }
     return count;
 }

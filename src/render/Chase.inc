@@ -99,6 +99,27 @@ void chase_interval( float seconds, int recovering )
     chase_dt = seconds;
 }
 
+// Aim the camera at a world-space target, keeping the horizon level.
+static void aim_camera( const float *target )
+{
+    float dx = target[0] - eye[0];
+    float dy = target[1] - eye[1];
+    float dz = target[2] - eye[2];
+    const float unit = 6.28318530718f / 16384;
+    float sy, cy, sp, cp;
+    rotation_pair( (int)( atan2f( dx, dz ) / unit ), &sy, &cy );
+    rotation_pair( (int)( atan2f( dy, sqrtf( dx * dx + dz * dz ) ) / unit ), &sp, &cp );
+    axes[0][0] = cy;
+    axes[0][1] = 0;
+    axes[0][2] = -sy;
+    axes[1][0] = -sy * sp;
+    axes[1][1] = cp;
+    axes[1][2] = -cy * sp;
+    axes[2][0] = sy * cp;
+    axes[2][1] = sp;
+    axes[2][2] = cy * cp;
+}
+
 // Apply the chase history and the PC camera-space offsets to a vehicle pose.
 static void chase_camera( const float *center, const float *forward, const float *up, const float *road_up, int airborne )
 {
@@ -117,22 +138,7 @@ static void chase_camera( const float *center, const float *forward, const float
         target[j] = center[j] + look * up[j];
     }
     chase_path( anchor, forward, initial, close_view ? 2000 : 4500 );
-    float dx = target[0] - eye[0];
-    float dy = target[1] - eye[1];
-    float dz = target[2] - eye[2];
-    const float unit = 6.28318530718f / 16384;
-    float sy, cy, sp, cp;
-    rotation_pair( (int)( atan2f( dx, dz ) / unit ), &sy, &cy );
-    rotation_pair( (int)( atan2f( dy, sqrtf( dx * dx + dz * dz ) ) / unit ), &sp, &cp );
-    axes[0][0] = cy;
-    axes[0][1] = 0;
-    axes[0][2] = -sy;
-    axes[1][0] = -sy * sp;
-    axes[1][1] = cp;
-    axes[1][2] = -cy * sp;
-    axes[2][0] = sy * cp;
-    axes[2][1] = sp;
-    axes[2][2] = cy * cp;
+    aim_camera( target );
     for ( int j = 0; j < 3; ++j )
     {
         eye[j] += 160 * axes[1][j] + 270 * axes[2][j];
@@ -188,6 +194,25 @@ static void lean_body( struct IntroCar *pose, float angle )
     }
 }
 
+// Mount the camera in the car using the DOS eye offsets.
+static void mounted_camera( const struct IntroCar *pose, int rear )
+{
+    const float *center = pose->center;
+    const float *forward = pose->basis[0];
+    const float *left = pose->basis[1];
+    const float *up = pose->basis[2];
+    float angle = rear ? 0 : 455 * (6.28318530718f/16384);
+    float ca = cosf( angle ), sa = sinf( angle );
+    for ( int k = 0; k < 3; ++k )
+    {
+        axes[0][k] = rear ? left[k] : -left[k];
+        axes[1][k] = up[k] * ca - forward[k] * sa;
+        axes[2][k] = rear ? -forward[k] : forward[k] * ca + up[k] * sa;
+        eye[k] = center[k] + axes[1][k] * (rear ? 448 : 256) + axes[2][k] * (rear ? -434 : 270);
+    }
+    zoom = rear ? 120 : 200;
+}
+
 // Convert the current vehicle pose to the up and forward vectors used by view.c.
 static void follow( float position, float lane )
 {
@@ -213,7 +238,6 @@ static void follow( float position, float lane )
     float heading = flying[0] || close_view < 2 ? 0 : player_heading;
     vehicle_axes( &cockpit, yaw, pitch, roll, heading );
     const float *forward = cockpit.basis[0];
-    const float *left = cockpit.basis[1];
     const float *up = cockpit.basis[2];
     if ( close_view < 2 )
     {
@@ -221,20 +245,9 @@ static void follow( float position, float lane )
     }
     else
     {
-        // Keep the eye offsets in the same frame as the rear-facing body.
-        int rear = close_view == 3;
-        float angle = rear ? 0 : 455 * (6.28318530718f/16384);
-        float ca = cosf( angle ), sa = sinf( angle );
         cockpit.model = selected_model;
-        for ( int k = 0; k < 3; ++k )
-        {
-            cockpit.center[k] = center[k];
-            axes[0][k] = rear ? left[k] : -left[k];
-            axes[1][k] = up[k] * ca - forward[k] * sa;
-            axes[2][k] = rear ? -forward[k] : forward[k] * ca + up[k] * sa;
-            eye[k] = center[k] + axes[1][k] * (rear ? 448 : 256) + axes[2][k] * (rear ? -434 : 270);
-        }
-        zoom = rear ? 120 : 200;
+        memcpy( cockpit.center, center, sizeof( center ) );
+        mounted_camera( &cockpit, close_view == 3 );
     }
     first_section = s - 5;
     last_section = s + view[s].length;

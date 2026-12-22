@@ -42,7 +42,8 @@ static uint8 pixels[320 * 200];
 static float eye[3];
 static float axes[3][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
 static float zoom = 200;
-static int playing_intro, focus_section;
+int race_scale = 8;
+static int playing_intro, focus_section, intro_driver = 6;
 static uint8 *large_image;
 static DepthSample *large_depth;
 extern DepthSample *span_depth;
@@ -452,6 +453,28 @@ static struct StructureFace structures[MAX_SECTIONS * 20];
 
 static int light_terrain;
 
+// Preserve explicit vehicle and billboard maps when changing a track material.
+static int mapped_surface( int surface, int group )
+{
+    if ( surface >= EXPLICIT_MAP )
+    {
+        return 1;
+    }
+    if ( surface >= 512 )
+    {
+        return 0;
+    }
+    if ( group == MIP_ROAD )
+    {
+        return textures;
+    }
+    if ( group == MIP_WALLS )
+    {
+        return !limits.flat_walls;
+    }
+    return !limits.flat_land;
+}
+
 // Select a textured or flat surface for track geometry.
 static void track_face( tPolyParams *face, const float *z, int group )
 {
@@ -464,10 +487,14 @@ static void track_face( tPolyParams *face, const float *z, int group )
     }
     int id = face->iSurfaceType;
     unsigned long raster = begin_stage( );
-    if ( (textures && id < 512) || id >= EXPLICIT_MAP )
+    if ( mapped_surface( id, group ) )
     {
         int previous = perspective_uv;
-        if ( !previous )
+        if ( limits.affine )
+        {
+            perspective_uv = 0;
+        }
+        else if ( !previous )
         {
             float near_z = z[0], far_z = z[0];
             for ( int i = 1; i < face->uiNumVerts; ++i )
@@ -513,7 +540,7 @@ extern int sending;
 extern void submit_world( const float *points[4], int key, unsigned char *tex, int color );
 
 // Keep material selection on the CPU and let MiniGL clip near-plane crossings.
-static void queue_world( const float *points[4], int surface )
+static void queue_world( const float *points[4], int surface, int group )
 {
     float far = 0;
     for ( int i = 0; i < 4; ++i )
@@ -530,7 +557,7 @@ static void queue_world( const float *points[4], int surface )
     }
     uint8 *tex = NULL;
     int color = surface == GLASS_SURFACE ? -1 : surface & 255;
-    if ( (textures && surface < 512) || surface >= EXPLICIT_MAP )
+    if ( mapped_surface( surface, group ) )
     {
         int map = surface >= EXPLICIT_MAP ? surface - EXPLICIT_MAP : (surface >= 256 ? 17*257+(surface&255) : surface);
         tex = map < 256 && tile_mask == 0x3f7f ? pair_tile[map] : mapsel[map];
@@ -545,7 +572,7 @@ static void draw_quad( const float *points[4], int surface, int group )
     tPolyParams face;
     if ( sending )
     {
-        queue_world( points, surface );
+        queue_world( points, surface, group );
         return;
     }
     face.iSurfaceType = surface;
@@ -615,7 +642,7 @@ static void draw_quad( const float *points[4], int surface, int group )
         face.vertices[0] = clipped[0];
         face.vertices[1] = clipped[i];
         face.vertices[2] = clipped[i+1];
-        if ( (textures && surface < 512) || surface >= EXPLICIT_MAP )
+        if ( mapped_surface( surface, group ) )
         {
             int indices[] = { 0, i, i + 1 };
             for ( int j = 0; j < 3; ++j )
@@ -954,6 +981,10 @@ const unsigned char *drive_frame( float position, float lane, float motion, int 
     bounds = full_rows;
     focus_section = (int)( position );
     follow( position, lane );
+    if ( !gpu_active && race_scale != 8 )
+    {
+        zoom *= race_scale * 0.125f;
+    }
     end_stage( CAMERA, cam );
     unsigned long prep = begin_stage( );
     if ( gpu_active )

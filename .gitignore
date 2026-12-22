@@ -112,3 +112,5 @@
 !/src/checks/VideoTests.inc
 !/src/ui/Front.inc
 !/src/checks/FrontTests.inc
+!/src/ui/Opening.inc
+!/src/ui/Detail.inc

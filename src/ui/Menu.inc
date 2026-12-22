@@ -12,6 +12,11 @@ struct RaceMenu
 // Center a string drawn with the original indexed DOS fonts.
 static void game_title( SDL_Surface *screen, int y, const char *text, int large )
 {
+    if ( screen->w == 640 )
+    {
+        native_text( screen, 320 - (int)strlen( text ) * 7, y * 2, text, 14, 17, bright, 0 );
+        return;
+    }
     const struct PanelSprite *font = large ? title_font : menu_font;
     int space = large ? 14 : 8;
     int width = 0;
@@ -119,18 +124,12 @@ static int menu_input( struct RaceMenu *menu, SDLKey key )
 // Draw the quick race panel over the last rendered scene.
 static void race_menu( SDL_Surface *screen, const struct RaceMenu *menu )
 {
-    for ( int y = 6; y < 195; ++y )
-    {
-        unsigned char *dst = (unsigned char *)screen->pixels + y * screen->pitch;
-        memset( dst + 9, y == 6 || y == 194 ? 0xe7 : 0x70, 302 );
-        int top = 69 + 13 * menu->row;
-        if ( y >= top && y < top + 13 )
-        {
-            memset( dst + 22, 0x91, 276 );
-            memset( dst + 22, 0xe7, 4 );
-            memset( dst + 294, 0xe7, 4 );
-        }
-    }
+    video_box( screen, 9, 6, 302, 189, 0xe7 );
+    video_box( screen, 9, 7, 302, 187, 0x70 );
+    int top = 69 + 13 * menu->row;
+    video_box( screen, 22, top, 276, 13, 0x91 );
+    video_box( screen, 22, top, 4, 13, 0xe7 );
+    video_box( screen, 294, top, 4, 13, 0xe7 );
     int id = menu->mode >= 1 && menu->mode <= 3 && menu->mode != MODE_COUNT ?
              (menu->mode-1)*8 + 1 : menu->track;
     if ( menu->mode != 4 )
@@ -260,15 +259,9 @@ static void standings( SDL_Surface *screen )
 {
     char line[64];
     unsigned teams[8] = { 0 };
-    for ( int y = 12; y <= 188; ++y )
-    {
-        unsigned char *dst = (unsigned char *)screen->pixels + y * screen->pitch;
-        memset( dst + 8, y == 12 || y == 188 ? 0xe7 : 0x70, 304 );
-        if ( y >= 32 && y < 168 )
-        {
-            dst[174] = 0x91;
-        }
-    }
+    video_box( screen, 8, 12, 304, 177, 0xe7 );
+    video_box( screen, 8, 13, 304, 175, 0x70 );
+    video_box( screen, 174, 32, 1, 136, 0x91 );
     snprintf( line, sizeof( line ), " CUP %u  ROUND %u OF 8 ", cup.series, cup.round );
     label( screen, 100, 19, line );
     for ( int i = 0; i < numcars; ++i )

@@ -83,20 +83,72 @@ def interface( files ):
             result.extend( raw[start:start+w*h] )
     return result
 
+# Convert the retail MVE embedded in the DOS player without executing it.
+def convert_movie( files, out, target ):
+    player = files["MOVIE.EXE"]
+    offset = player.index( b"Interplay MVE File\x1a\x00\x1a\x00" )
+    ffmpeg = shutil.which( "ffmpeg" )
+    if not ffmpeg:
+        raise ValueError( "Full intro conversion needs ffmpeg on PATH." )
+    with TemporaryDirectory( ) as folder:
+        from re import findall
+        path = Path( folder )
+        (path / "intro.mve").write_bytes( player[offset:] )
+        result = subprocess.run( [ffmpeg, "-hide_banner", "-i", "intro.mve", "-map", "0:v",
+                                  "-vf", "showinfo", "-fps_mode", "passthrough", "-pix_fmt", "pal8",
+                                  "-f", "rawvideo", "frames.raw", "-map", "0:a", "-ar", "22050",
+                                  "-ac", "2", "-f", "s8", str( (out / "opening.pcm").resolve( ) )],
+                                 cwd = path, stderr = subprocess.PIPE, check = True )
+        times = findall( rb"\bpts_time:\s*([0-9.]+)", result.stderr )
+        if not times or (path / "frames.raw").stat( ).st_size != len( times ) * (432*320+1024):
+            raise ValueError( "Invalid movie frame count" )
+        with (path / "frames.raw").open( "rb" ) as frames:
+            for stamp in times:
+                image = frames.read( 432 * 320 )
+                palette = frames.read( 1024 )
+                target.write( struct.pack( ">I", round( float( stamp ) * 1000 ) ) )
+                target.write( bytes( palette[i+c] for i in range( 0, 1024, 4 ) for c in (2,1,0) ) )
+                dark = min( range( 256 ), key = lambda i: sum( palette[4*i:4*i+3] ) )
+                side = bytes( [dark] ) * 25
+                for y in range( 200 ):
+                    row = (y*320//200) * 432
+                    target.write( side + bytes( image[row+x*432//270] for x in range( 270 ) ) + side )
+    return round( (out / "opening.pcm").stat( ).st_size / 44.1 )
+
+# Preserve the original indexed splash screens and their individual palettes.
+def opening( files, out ):
+    with (out / "opening.bin").open( "wb" ) as target:
+        target.write( b"OP13" )
+        stamp = 0 if demo else convert_movie( files, out, target )
+        for name in (("GREMLIN", "IPLOGO") if demo else ("GREMLIN", "TITLE")):
+            image = decode( files[name + ".BM"] )
+            palette = files[name + ".PAL"]
+            if len( image ) != 256000 or len( palette ) != 768 or max( palette ) > 63:
+                raise ValueError( "Invalid splash screen " + name )
+            target.write( struct.pack( ">I", stamp ) )
+            target.write( bytes( v * 255 // 63 for v in palette ) )
+            for y in range( 0, 400, 2 ):
+                target.write( image[y*640:(y+1)*640:2] )
+            stamp += 2000
+        target.write( struct.pack( ">I", stamp ) )
+
 # Build compact, indexed menu banks from the local DOS resources.
-def frontend( files ):
-    result = bytearray( b"PC12" )
+def frontend( files, native = False ):
+    result = bytearray( b"PC64" if native else b"PC12" )
     for scene in ( "FRONTEND", "RESULT", "WINNER" ):
         pal = files[scene + ".PAL"]
         image = decode( files[scene + ".BM"] )
         if len( pal ) != 768 or len( image ) != 640 * 400:
             raise ValueError( scene )
+        if native:
+            result.extend( image )
+            break
         result.extend( pal )
         for y in range( 0, 400, 2 ):
             result.extend( image[y*640:(y+1)*640:2] )
     palette = files["FRONTEND.PAL"]
     race = files["PALETTE.PAL"]
-    for i in range( 256 ):
+    for i in range( 0 if native else 256 ):
         rgb = race[i*3:i*3+3]
         result.append( min( range( 1, 256 ), key = lambda j: sum( (rgb[k]-palette[j*3+k])**2 for k in range( 3 ) ) ) )
     for name, count in ( ("SELEXIT",5), ("SELHEAD",9), ("OPTICON2",10), ("SELICONS",8),
@@ -107,6 +159,10 @@ def frontend( files ):
             w, h, start = struct.unpack_from( "<III", raw, i * 12 )
             if not (0 < w <= 510 and 0 < h <= 510 and start + w*h <= len( raw )):
                 raise ValueError( name + str( (i,w,h) ) )
+            if native:
+                result.extend( struct.pack( ">HH", w, h ) )
+                result.extend( raw[start:start+w*h] )
+                continue
             result.extend( ((w+1)//2, (h+1)//2) )
             for y in range( 0, h, 2 ):
                 for x in range( 0, w, 2 ):
@@ -170,7 +226,10 @@ def convert( files, out, helper ):
     (out / "clouds.tiles").write_bytes( tiles[8*4096:13*4096] )
     (out / "effects.tiles").write_bytes( tiles[13*4096:24*4096] )
     (out / "grid.atlas").write_bytes( atlas( files ) )
+    opening( files, out )
     (out / "frontend.bin").write_bytes( frontend( files ) )
+    (out / "menu640.bin").write_bytes( frontend( files, True ) )
+    (out / "results640.bin").write_bytes( decode( files["RESULT.BM"] ) + decode( files["WINNER.BM"] ) )
     (out / "interface.bin").write_bytes( interface( files ) )
     (out / "PALETTE.PAL").write_bytes( files["PALETTE.PAL"] )
     (out / "intro6.gss").write_bytes( files["INTRO1.GSS" if demo else "INTRO6.GSS"] )
@@ -186,8 +245,8 @@ def convert( files, out, helper ):
         if name != "Start":
             shutil.copyfile( base / (name + ".info"), out / (name + ".info") )
     (out / "SDL-README.txt").write_text(
-        "Use the SDL12RTG.library from the RC12 Libs drawer in LIBS:.\n"
-        "RC12 uses SDL 1.2.15-RTG r11, SDL12RTG.library 1.12 with MiniGL support.\n"
+        "Use the SDL12RTG.library from the RC13 Libs drawer in LIBS:.\n"
+        "RC13 uses SDL 1.2.15-RTG r11, SDL12RTG.library 1.12 with MiniGL support.\n"
         "Quit SDL clients first. Reboot if an older library stays resident.\n"
         "Run Execute Start or double-click a ROLLER icon. MiniGL is optional.\n",
         encoding = "ascii" )

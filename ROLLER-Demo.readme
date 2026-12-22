@@ -2,14 +2,14 @@ Short:        Fatal Racing demo for 68060, RTG and MiniGL
 Uploader:     druid19@gmail.com
 Author:       ROLLER contributors and Daniel 'DrUiD' Betke
 Type:         game/race
-Version:      RC6
+Version:      RC13
 Architecture: m68k-amigaos
 Requires:     AmigaOS 3.x, 68060/FPU, RTG, AHI, US Whiplash demo data
 
 ROLLER for Amiga - Fatal Racing / Whiplash Demo
 ----------------------------------------------
 
-Race on track 5 with 2, 5, 8 or 16 cars. RC6 combines the software
+Race on track 5 with 2, 5, 8 or 16 cars. RC13 combines the software
 renderer and experimental OpenGL in one executable. A graphics card
 with a working MiniGL driver is optional.
 
@@ -17,17 +17,16 @@ This is an independent preview. No original game data, Amiga system
 files or 3D drivers are included. Import the original US Whiplash demo
 on a PC before copying the game to the Amiga.
 
-New in RC6
-----------
+New in RC13
+-----------
 
-- Launch directly into Race Setup. Press S for Video Options.
-- Time Trial, lap records, four replay slots and manual gears.
-- Joystick and CD32 pad support. Press yellow in setup for video.
-- Choose Auto, Software or OpenGL during a race with F10 then S.
-- Tab switches video pages. Enter applies. Esc cancels.
-- 320x200, 640x400 and 800x600. The default is 320x200.
-- Updated software rasterizer for 68060 and precomputed mipmaps.
-- SDL12RTG.library 1.10 with optional MiniGL support, SDK and source.
+- Two logos and a 16-car demonstration. F11 plays it again.
+- Main menu, garage, track preview, records and race setup.
+- Esc or CD32 Play opens Configuration during a race.
+- G opens Graphical Detail. S opens Amiga Settings.
+- Sharper menus, HUD text, race results and podium at 640x400.
+- Compact menu lettering at 320x200. Also supports 800x600.
+- SDL 1.2.15-RTG r11 with SDL12RTG.library 1.12, SDK and source.
 
 Installation
 ------------
@@ -55,13 +54,10 @@ if opening MiniGL fails. For an explicit choice try:
   Track5Cars 5 software 320
   Track5Cars 5 opengl 640
 
-OpenGL needs MiniGL 29.1 or later and a working 3D driver. The intro,
-sky and HUD use a 320x200 source. Software races in larger modes still
-use the original projection grid. These modes need more video memory.
-
-Press Enter to race, F10 for the menu, arrows to drive, F3 for camera,
-F4 for fullscreen, F1 for timings and Esc to exit. See README.md for
-settings, optional music, build instructions and test coverage.
+OpenGL needs MiniGL 29.1 or later and a working 3D driver.
+Use Space on the main menu to start. Drive with the arrow keys.
+F3 changes the camera. F10 opens the main menu. Select Quit to exit.
+See README.md for settings, optional music and build instructions.
 In WinUAE, disable compiled FPU if replays drift. CPU JIT can stay on.
 
 The Amiga port is based on ROLLER. See AUTHORS.txt and LICENSE.
