@@ -241,11 +241,17 @@ static void draw_structures( int s, unsigned flags )
 // Draw the visible sections across either side of the lap boundary.
 static void draw( int mask )
 {
+    extern int aga_crop;
     SPAN_GROUP( SKY_SPANS );
     unsigned long sky_start = begin_stage( );
     int ground_color = scenery[focus_section].ground;
     float sky_up = axes[2][1] * zoom;
     bounds = visibility ? spans[SKY_ID] : full_rows;
+    if ( aga_crop )
+    {
+        bounds.first = 50;
+        bounds.stop = 150;
+    }
     for ( int y = bounds.first + (half_rows&bounds.first); y < bounds.stop; y += 1 + half_rows )
     {
         if ( limits.hide_horizon )
@@ -310,7 +316,14 @@ static void draw( int mask )
     strip.next = -1;
     strip.row = 0;
 #ifndef NO_ZBUFFER
-    if ( z_mode != Z_OFF && half_rows )
+    if ( z_mode != Z_OFF && aga_crop )
+    {
+        for ( int y = 50; y < 150; y += 1 + half_rows )
+        {
+            memset( depth_buffer + y * 320 + 80, 0, 160 * sizeof( depth_buffer[0] ) );
+        }
+    }
+    else if ( z_mode != Z_OFF && half_rows )
     {
         for ( int y = 0; y < 200; y += 2 )
         {

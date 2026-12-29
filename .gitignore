@@ -114,3 +114,9 @@
 !/src/checks/FrontTests.inc
 !/src/ui/Opening.inc
 !/src/ui/Detail.inc
+!/src/amiga/Scan.c
+!/src/amiga/Double.inc
+!/src/amiga/SpriteHUD.inc
+!/src/ui/Drivers.inc
+!/launch/ROLLER AGA
+!/launch/ROLLER AGA.info

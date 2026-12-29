@@ -1,4 +1,5 @@
 #include "Depth.h"
+extern int aga_crop;
 #include "Profile.h"
 #include "Mipmaps.inc"
 static unsigned span_mask;
@@ -392,6 +393,11 @@ static inline __attribute__(( always_inline )) void draw_span( const struct Edge
     int x1 = right->x / 8192;
     int first = x0 < 0 ? 0 : x0;
     int end = x1 > winw ? winw : x1;
+    if ( aga_crop && winw == 320 )
+    {
+        first = first < 80 ? 80 : first;
+        end = end > 240 ? 240 : end;
+    }
     if ( first >= end )
     {
         return;
@@ -913,6 +919,15 @@ void polyt( tPoint *points, int count, uint8_t *tex )
     if ( bottom > (bounds.stop*row_scale) )
     {
         bottom = (bounds.stop*row_scale);
+    }
+    if ( aga_crop && winw == 320 )
+    {
+        y = y < 50 ? 50 : y;
+        bottom = bottom > 150 ? 150 : bottom;
+        if ( hi <= 80 || lo >= 240 )
+        {
+            return;
+        }
     }
     if ( (!tex && !depth_active) || hi <= 0 || lo >= winw || y >= winh || bottom <= y )
     {

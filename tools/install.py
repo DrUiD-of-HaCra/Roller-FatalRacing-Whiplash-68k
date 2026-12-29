@@ -240,15 +240,15 @@ def convert( files, out, helper ):
     if helper:
         music( files, out, helper )
     shutil.copyfile( base / "Track5Cars", out / "Track5Cars" )
-    for name in ("Start", "ROLLER Auto", "ROLLER Software", "ROLLER OpenGL"):
+    for name in ("Start", "ROLLER Auto", "ROLLER AGA", "ROLLER Software", "ROLLER OpenGL"):
         shutil.copyfile( base / name, out / name )
         if name != "Start":
             shutil.copyfile( base / (name + ".info"), out / (name + ".info") )
     (out / "SDL-README.txt").write_text(
-        "Use the SDL12RTG.library from the RC13 Libs drawer in LIBS:.\n"
-        "RC13 uses SDL 1.2.15-RTG r11, SDL12RTG.library 1.12 with MiniGL support.\n"
+        "Use the SDL12RTG.library from the RC14 Libs drawer in LIBS:.\n"
+        "RC14 uses SDL 1.2.15-RTG r14, SDL12RTG.library 1.15 with MiniGL support.\n"
         "Quit SDL clients first. Reboot if an older library stays resident.\n"
-        "Run Execute Start or double-click a ROLLER icon. MiniGL is optional.\n",
+        "Execute Start restores your display. ROLLER AGA starts track 5 with 5 cars.\nEsc, then S opens Amiga Settings. MiniGL is optional.\n",
         encoding = "ascii" )
 
 # Refuse to merge with old installations or redistribute converted content.
@@ -277,7 +277,7 @@ def main( ):
         shutil.rmtree( stage, ignore_errors = True )
         raise
     print( "Local installation ready. Do not redistribute:", target )
-    print( "Tested runtime: LIBS:SDL12RTG.library 1.12 (see SDL-README.txt)" )
+    print( "Tested runtime: LIBS:SDL12RTG.library 1.15 (see SDL-README.txt)" )
 
 if __name__ == "__main__":
     try:

@@ -1,2 +1,4 @@
 Stack 2097152
-Track5Cars opening full auto mip=7 mipbg=32 mipwalls=64 miproad=128 mipcars=64 lod=sprite far=12 terrain=front
+Unset SDL_VIDEODRIVER
+Set SDL_AMIGA_C2P bm
+Track5Cars opening full mip=7 mipbg=32 mipwalls=64 miproad=128 mipcars=64 lod=sprite far=12 terrain=front

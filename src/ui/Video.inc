@@ -7,6 +7,42 @@ enum
     CORRECT_ROW, NAMES_ROW, BUILDINGS_ROW, GLASS_ROW, HORIZON_ROW, WALL_TEX_ROW, LAND_TEX_ROW,
     BUILD_TEX_ROW, SHADOW_ROW, PANEL_ROW, VIEW_ROW, VIDEO_ROWS
 };
+enum { DRIVER_AUTO, DRIVER_AGA, DRIVER_RTG, DRIVER_GL, DRIVER_COUNT };
+static int driver_menu, selected_driver, active_driver;
+static const char *driver_names[] = { "AUTO", "AGA", "RTG", "OPENGL" };
+static const char *driver_notice;
+
+enum { SMALL_1X1, SMALL_1X2, FULL_1X1, FULL_2X2, FULL_2X4, AGA_MODES };
+
+// Match the current race layout, including changes made by the regular video controls.
+static int aga_layout( void )
+{
+    if ( view_size != 0 )
+    {
+        return FULL_1X1;
+    }
+    if ( aga_zoom )
+    {
+        return half_rows ? FULL_2X4 : FULL_2X2;
+    }
+    return half_rows ? SMALL_1X2 : SMALL_1X1;
+}
+
+// Change only the race viewport and sampling, without restarting the current race.
+static void apply_aga_layout( struct RaceMenu *m, int mode )
+{
+    view_size = mode == FULL_1X1 ? 4 : 0;
+    aga_zoom = mode == FULL_2X2 || mode == FULL_2X4;
+    aga_copper = aga_zoom;
+    half_rows = mode == SMALL_1X2 || mode == FULL_2X4;
+    m->quality = half_rows * 2 + short_view;
+    aga_was_small = 0;
+    int vertical = mode == FULL_2X4 ? 4 : (half_rows || aga_zoom ? 2 : 1);
+    printf( "AGA view=%s repeat=%d scale=%dx%d\n", mode < FULL_1X1 ? "small" : "full",
+            vertical, aga_zoom ? 2 : 1, vertical );
+    fflush( stdout );
+}
+
 struct VideoSettings
 {
     unsigned version;
@@ -15,6 +51,7 @@ struct VideoSettings
 struct VideoPanel
 {
     int open, row, mouse, x, y, drag, selection;
+    int aga, scale, driver, edited;
     struct VideoSettings draft;
 };
 static const int widths[] = { 320, 640, 800 };
@@ -66,7 +103,9 @@ static const struct VideoRow
     { "BUILDING TEXTURES", 1 },
     { "SHADOWS", 1 },
     { "PANEL", 2, { "OFF", "RESTRICTED", "ON" } },
-    { "SCREEN SIZE", 4, { "50%", "62.5%", "75%", "87.5%", "100%" } }
+    { "SCREEN SIZE", 4, { "50%", "62.5%", "75%", "87.5%", "100%" } },
+    { "AGA SCALE", AGA_MODES - 1, { "SMALL 1X1", "SMALL 1X2", "FULL 1X1", "FULL 2X2", "FULL 2X4" } },
+    { "VIDEO DRIVER", DRIVER_COUNT - 1, { "AUTO", "AGA", "RTG", "OPENGL" } }
 };
 
 // Convert the renderer's units back to a discrete slider position.
@@ -95,7 +134,7 @@ static struct VideoSettings video_snapshot( SDL_Surface *screen, int quality, in
     struct VideoSettings state = { 4 };
     int *v = state.value;
     v[SIZE_ROW] = video_index( video_width, widths, 3 );
-    v[FULLSCREEN_ROW] = !!(screen->flags&SDL_FULLSCREEN);
+    v[FULLSCREEN_ROW] = screen ? !!(screen->flags&SDL_FULLSCREEN) : 1;
     v[QUALITY_ROW] = quality;
     v[DEPTH_ROW] = z_mode;
     v[LAND_ROW] = limits.terrain_mode;
@@ -137,6 +176,25 @@ static struct VideoSettings video_snapshot( SDL_Surface *screen, int quality, in
     return state;
 }
 
+// Check both legacy and driver-specific snapshots before indexing option tables.
+static int valid_video( const struct VideoSettings *state )
+{
+    const int *v = state->value;
+    if ( state->version != 4 )
+    {
+        return 0;
+    }
+    for ( int i = 0; i < VIDEO_ROWS; ++i )
+    {
+        int n = state->value[i];
+        if ( n < -(i == ALL_ROW) || n > video_rows[i].last )
+        {
+            return 0;
+        }
+    }
+    return state->value[ALL_ROW] == common_cap( state->value );
+}
+
 // Reject corrupt settings before using any value as an index.
 static int read_video( const char *path, struct VideoSettings *state )
 {
@@ -164,15 +222,7 @@ static int read_video( const char *path, struct VideoSettings *state )
         }
         state->version = 4;
     }
-    for ( int i = 0; i < VIDEO_ROWS; ++i )
-    {
-        int n = state->value[i];
-        if ( n < -(i == ALL_ROW) || n > video_rows[i].last )
-        {
-            return 0;
-        }
-    }
-    return state->value[ALL_ROW] == common_cap( state->value );
+    return valid_video( state );
 }
 
 // Commit only after the video driver accepted the requested surface.
@@ -223,18 +273,79 @@ static int apply_video( const int *v )
 }
 
 // Keep serialized row identifiers stable while grouping only Amiga-specific controls.
+enum { AGA_SCALE_ROW = VIDEO_ROWS, DRIVER_ROW };
 static const int amiga_rows[] = {
-    FULLSCREEN_ROW, QUALITY_ROW, DEPTH_ROW, LAND_ROW, UV_ROW, ROOF_ROW, RENDERER_ROW, FPS_ROW,
+    AGA_SCALE_ROW, FULLSCREEN_ROW, QUALITY_ROW, DEPTH_ROW, LAND_ROW, UV_ROW, ROOF_ROW, RENDERER_ROW, FPS_ROW,
     LEFT_ROW, RIGHT_ROW, CARS_ROW, OBJECT_ROW, DISTANCE_ROW, SCENERY_ROW, MODEL_ROW, FAR_ROW, PROFILE_ROW,
     MIP_ROW, ALL_ROW, BG_ROW, WALL_ROW, TRACK_ROW, CAR_ROW
 };
 enum { AMIGA_ROWS = sizeof( amiga_rows ) / sizeof( amiga_rows[0] ) };
-static const int tab_start[] = { 0, 8, 17, AMIGA_ROWS };
+static const int tab_start[] = { 0, 9, 18, AMIGA_ROWS };
+
+// Hide the first display row outside the AGA profiles.
+static int video_first( const struct VideoPanel *panel, int tab )
+{
+    return !tab && !panel->aga ? 1 : tab_start[tab];
+}
+
+// Keep the legacy renderer control for regression tests and expose one driver selector during play.
+static int display_row( int index )
+{
+    int id = amiga_rows[index];
+    if ( driver_menu )
+    {
+        if ( id == FULLSCREEN_ROW )
+        {
+            return DRIVER_ROW;
+        }
+        if ( id == RENDERER_ROW )
+        {
+            return FULLSCREEN_ROW;
+        }
+    }
+    return id;
+}
+
+// The scale belongs to the running AGA profile, outside the shared Video.cfg format.
+static int video_value( const struct VideoPanel *panel, int id )
+{
+    if ( id == DRIVER_ROW )
+    {
+        return panel->driver;
+    }
+    return id == AGA_SCALE_ROW ? panel->scale : panel->draft.value[id];
+}
 
 // Move the global and per-group caps together without requesting absent levels.
 static void video_edit( struct VideoPanel *panel, int value )
 {
-    int row = amiga_rows[panel->row];
+    int row = display_row( panel->row );
+    driver_notice = NULL;
+    if ( row == DRIVER_ROW )
+    {
+        if ( panel->edited )
+        {
+            driver_notice = " APPLY OR CANCEL CURRENT EDITS BEFORE SWITCHING DRIVER ";
+            return;
+        }
+        panel->driver = value < 0 ? 0 : value >= DRIVER_COUNT ? DRIVER_COUNT - 1 : value;
+        return;
+    }
+    if ( driver_menu && panel->driver != selected_driver )
+    {
+        return;
+    }
+    if ( row == AGA_SCALE_ROW )
+    {
+        panel->scale = value < 0 ? 0 : value >= AGA_MODES ? AGA_MODES - 1 : value;
+        panel->edited = 1;
+        return;
+    }
+    if ( row == FULLSCREEN_ROW && driver_menu && active_driver == DRIVER_AGA )
+    {
+        driver_notice = " AGA REQUIRES FULLSCREEN ";
+        return;
+    }
     int *v = panel->draft.value;
 #ifndef SWITCHABLE_Z
     if ( row == DEPTH_ROW )
@@ -247,6 +358,7 @@ static void video_edit( struct VideoPanel *panel, int value )
         return;
     }
     int last = video_rows[row].last;
+    panel->edited = 1;
     v[row] = value < 0 ? 0 : value > last ? last : value;
     if ( row < MIP_ROW || row > CAR_ROW )
     {
@@ -280,22 +392,35 @@ static int video_tab( int row )
 // Step checkboxes, named choices and sliders with the keyboard or controller.
 static void video_key( struct VideoPanel *panel, SDLKey key )
 {
-    int row = amiga_rows[panel->row];
-    int current = panel->draft.value[row];
+    int row = display_row( panel->row );
+    int current = video_value( panel, row );
     int last = video_rows[row].last;
     panel->mouse = 0;
     panel->drag = 0;
+    driver_notice = NULL;
+    if ( driver_menu && panel->driver != selected_driver && (key == SDLK_TAB || key == SDLK_s || key == SDLK_UP || key == SDLK_DOWN) )
+    {
+        return;
+    }
     if ( key == SDLK_TAB || key == SDLK_s )
     {
-        panel->row = tab_start[(video_tab( panel->row )+1)%3];
+        panel->row = video_first( panel, (video_tab( panel->row )+1)%3 );
     }
     else if ( key == SDLK_UP || key == SDLK_DOWN )
     {
-        panel->row = (panel->row + AMIGA_ROWS + (key == SDLK_UP ? -1 : 1)) % AMIGA_ROWS;
+        int first = video_first( panel, 0 );
+        int count = AMIGA_ROWS - first;
+        panel->row = first + (panel->row-first+count+(key == SDLK_UP ? -1 : 1)) % count;
     }
     else if ( key == SDLK_LEFT || key == SDLK_RIGHT || key == SDLK_SPACE )
     {
         int delta = key == SDLK_LEFT ? -1 : 1;
+        if ( row == AGA_SCALE_ROW || row == DRIVER_ROW )
+        {
+            int count = last + 1;
+            video_edit( panel, (current+delta+count) % count );
+            return;
+        }
         video_edit( panel, last == 1 ? !current : current < 0 ? (delta > 0 ? last : 0) : current + delta );
     }
 }
@@ -326,7 +451,10 @@ static SDLKey video_pointer( struct VideoPanel *panel, const SDL_Event *event )
     {
         if ( y >= 27 && y < 42 )
         {
-            panel->row = tab_start[(x-16)/96];
+            if ( !driver_menu || panel->driver == selected_driver )
+            {
+                panel->row = video_first( panel, (x-16)/96 );
+            }
         }
         else if ( y >= 170 && y < 193 )
         {
@@ -335,13 +463,13 @@ static SDLKey video_pointer( struct VideoPanel *panel, const SDL_Event *event )
         else if ( y >= 43 && y < 163 )
         {
             int tab = video_tab( panel->row );
-            int row = tab_start[tab] + (y-43) / 12;
-            if ( row < tab_start[tab+1] )
+            int row = video_first( panel, tab ) + (y-43) / 12;
+            if ( row < tab_start[tab+1] && (!driver_menu || panel->driver == selected_driver || display_row( row ) == DRIVER_ROW) )
             {
                 panel->row = row;
-                if ( video_rows[amiga_rows[row]].last == 1 )
+                if ( video_rows[display_row( row )].last == 1 )
                 {
-                    video_edit( panel, !panel->draft.value[amiga_rows[row]] );
+                    video_edit( panel, !video_value( panel, display_row( row ) ) );
                 }
                 else if ( x >= 150 )
                 {
@@ -352,7 +480,7 @@ static SDLKey video_pointer( struct VideoPanel *panel, const SDL_Event *event )
     }
     if ( panel->drag )
     {
-        video_edit( panel, ((x-154)*video_rows[amiga_rows[panel->row]].last+44) / 88 );
+        video_edit( panel, ((x-154)*video_rows[display_row( panel->row )].last+44) / 88 );
     }
     return SDLK_UNKNOWN;
 }
@@ -366,19 +494,20 @@ static void draw_video( SDL_Surface *screen, const struct VideoPanel *panel )
     video_box( screen, 9, 6, 302, 1, 0xe7 );
     video_box( screen, 9, 194, 302, 1, 0xe7 );
     game_title( screen, 11, "AMIGA SETTINGS", 0 );
-    label( screen, 23, 16, gpu_active ? (quark_active ? " QUARKTEX NG " : " OPENGL ") : " CPU " );
+    label( screen, 23, 16, driver_menu ? driver_names[active_driver] : gpu_active ? (quark_active ? " QUARKTEX NG " : " OPENGL ") : " CPU " );
     label( screen, 254, 16, " TAB NEXT " );
     for ( int i = 0; i < 3; ++i )
     {
         video_box( screen, 16 + 96 * i, 28, 94, 12, page == i ? 0xe7 : 0x91 );
         label( screen, 44 + 96 * i, 32, tabs[i] );
     }
-    for ( int i = tab_start[page]; i < tab_start[page+1]; ++i )
+    int first = video_first( panel, page );
+    for ( int i = first; i < tab_start[page+1]; ++i )
     {
-        int y = 43 + 12 * (i-tab_start[page]);
-        int id = amiga_rows[i];
+        int y = 43 + 12 * (i-first);
+        int id = display_row( i );
         const struct VideoRow *item = video_rows + id;
-        int n = panel->draft.value[id];
+        int n = video_value( panel, id );
         if ( panel->row == i )
         {
             video_box( screen, 16, y, 286, 12, 0x91 );
@@ -405,7 +534,11 @@ static void draw_video( SDL_Surface *screen, const struct VideoPanel *panel )
                 video_box( screen, 152 + offset, y + 2, 5, 8, bright );
             }
             char text[16];
-            if ( n < 0 )
+            if ( id == AGA_SCALE_ROW && n == FULL_1X1 && aga_layout( ) == FULL_1X1 && half_rows )
+            {
+                strcpy( text, "FULL 1X2" );
+            }
+            else if ( n < 0 )
             {
                 strcpy( text, "CUSTOM" );
             }
@@ -420,9 +553,13 @@ static void draw_video( SDL_Surface *screen, const struct VideoPanel *panel )
             label( screen, 253, y + 4, text );
         }
     }
-    int row = amiga_rows[panel->row];
+    int row = display_row( panel->row );
     int cpu = (row >= DEPTH_ROW && row <= ROOF_ROW) || (row >= MIP_ROW && row <= CAR_ROW);
-    label( screen, 25, 165, row == RENDERER_ROW ? " AUTO TRIES OPENGL THEN SOFTWARE   LAUNCHER SETS STARTUP " :
+    label( screen, 25, 165, driver_notice ? driver_notice :
+           driver_menu && panel->driver != selected_driver ? " ENTER LOAD DRIVER PROFILE   ESC CANCEL " :
+           row == DRIVER_ROW ? " AUTO USES RTG THEN AGA   OPENGL NEEDS MINIGL " :
+           row == RENDERER_ROW ? " AUTO TRIES OPENGL THEN SOFTWARE   LAUNCHER SETS STARTUP " :
+           row == AGA_SCALE_ROW ? " LEFT RIGHT SCALE   ENTER APPLY   ESC CANCEL " :
            cpu && gpu_active ? " CPU RASTERIZER ONLY " :
            row >= MIP_ROW && row <= CAR_ROW && !mips_ready( ) ? " MIP DATA MISSING " : " ARROWS SELECT AND CHANGE   MOUSE DRAGS SLIDERS " );
     video_box( screen, 16, 173, 141, 15, 0x91 );

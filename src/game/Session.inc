@@ -96,31 +96,61 @@ static void instruments( SDL_Surface *screen, const tCar *car )
 static int compact_hud = 1, panel_hidden, name_mode = 1, view_size = 4;
 
 // Keep the DOS compact instruments clear of the lower left circuit map.
-static void compact_panel( SDL_Surface *screen, const struct Race *race )
+static int compact_panel( SDL_Surface *screen, const struct Race *race )
 {
     const tCar *car = &race->motor.car;
     char text[32];
-    snprintf( text, sizeof( text ), " LAP %2d ", race->lap );
-    label( screen, 286, 12, text );
-    snprintf( text, sizeof( text ), " POS %2d ", race->rank );
-    label( screen, 286, 20, text );
-    snprintf( text, sizeof( text ), " CARS %d ", race->lives );
-    label( screen, 286, 28, text );
-    label( screen, 287, 168, " D " );
-    label( screen, 287, 176, " R " );
+    static int lap, rank, lives, mph, shift, previous_level[2];
+    int changed = 0;
+    if ( !sprite_active || sprite_reset || lap != race->lap || rank != race->rank || lives != race->lives )
+    {
+        lap = race->lap;
+        rank = race->rank;
+        lives = race->lives;
+        changed |= 4;
+        snprintf( text, sizeof( text ), " LAP %2d ", lap );
+        label( screen, 286, 12, text );
+        snprintf( text, sizeof( text ), " POS %2d ", rank );
+        label( screen, 286, 20, text );
+        snprintf( text, sizeof( text ), " CARS %d ", lives );
+        label( screen, 286, 28, text );
+    }
+    if ( !sprite_active || sprite_reset )
+    {
+        label( screen, 287, 168, " D " );
+        label( screen, 287, 176, " R " );
+    }
     for ( int i = 0; i < 2; ++i )
     {
         float level = i ? car->fRPMRatio : 1 - car->fHealth * 0.01f;
         int n = (int)( fminf( 1, fmaxf( 0, level ) ) * 19 );
+        if ( sprite_active && !sprite_reset && previous_level[i] == n )
+        {
+            continue;
+        }
+        changed |= 2;
+        previous_level[i] = n;
         video_box( screen, 296, 167 + i * 8, 22, 7, dark );
         video_box( screen, 297, 168 + i * 8, 20, 5, 0x7d );
         video_box( screen, 297, 168 + i * 8, n, 5, i ? 0xf3 : 0xe7 );
     }
     int gear = (signed char)car->byGearAyMax;
-    snprintf( text, sizeof( text ), " GEAR %c ", gear < 0 ? (gear == -1 ? 'N' : 'R') : '1' + gear );
-    label( screen, 286, 184, text );
-    snprintf( text, sizeof( text ), " %3d MPH ", (int)( fabsf( car->fFinalSpeed ) / 3 ) );
-    label( screen, 282, 192, text );
+    if ( !sprite_active || sprite_reset || shift != gear )
+    {
+        changed |= 2;
+        shift = gear;
+        snprintf( text, sizeof( text ), " GEAR %c ", gear < 0 ? (gear == -1 ? 'N' : 'R') : '1' + gear );
+        label( screen, 286, 184, text );
+    }
+    int speed = (int)( fabsf( car->fFinalSpeed ) / 3 );
+    if ( !sprite_active || sprite_reset || mph != speed )
+    {
+        changed |= 2;
+        mph = speed;
+        snprintf( text, sizeof( text ), " %3d MPH ", speed );
+        label( screen, 282, 192, text );
+    }
+    return changed;
 }
 
 
@@ -131,7 +161,10 @@ static void hud( SDL_Surface *screen, const struct Race *race )
     const tCar *car = &race->motor.car;
     if ( !panel_hidden && compact_hud )
     {
-        compact_panel( screen, race );
+        if ( !sprite_active )
+        {
+            compact_panel( screen, race );
+        }
     }
     else if ( !panel_hidden )
     {

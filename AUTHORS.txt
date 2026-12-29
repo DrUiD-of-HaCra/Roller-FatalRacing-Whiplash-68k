@@ -15,7 +15,7 @@ a software renderer, race handling and conversion of user-supplied data.
 The tree is organised by subsystem. The Demo and Full targets share code.
 
 SDL12-RTG is an external dependency under the LGPL.
-Install SDL12RTG.library 1.10 in LIBS: on the Amiga. The shared SDK contains
+Install SDL12RTG.library 1.15 in LIBS: on the Amiga. The shared SDK contains
 the GCC import archive, library source, licence and build instructions.
 https://github.com/DrUiD-of-HaCra/SDL12-RTG
 https://github.com/AmigaPorts/libSDL12

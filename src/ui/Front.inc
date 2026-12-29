@@ -744,39 +744,155 @@ static void finish_screen( SDL_Surface *screen, const struct Race *race )
 
 extern int name_x[GRID_SIZE], name_y[GRID_SIZE];
 
-// Mark live competitors on the same TRK outline as the setup preview.
-static void circuit_hud( SDL_Surface *screen, const struct Race *race, int cars_on )
+static unsigned char map_path[MAX_SECTIONS][2];
+static int map_track, map_sections, map_top, map_bottom, map_pixels;
+static struct MapDot
 {
-    static int loaded, count;
-    static unsigned char path[MAX_SECTIONS][2];
-    if ( loaded != track_number )
-    {
-        count = track_outline( track_number, path );
-        loaded = track_number;
-    }
-    if ( !count )
+    Uint8 x, y, ink;
+} map_dots[64*64];
+
+// Rasterize the outline once, preserving the original order of dark and bright strokes.
+static void prepare_map( void )
+{
+    if ( map_track == track_number )
     {
         return;
     }
-    for ( int i = 0; i < count; ++i )
+    static Uint8 mask[64][64];
+    memset( mask, 0, sizeof( mask ) );
+    map_track = track_number;
+    map_sections = track_outline( track_number, map_path );
+    map_pixels = 0;
+    map_top = 200;
+    map_bottom = 0;
+    for ( int i = 0; i < map_sections; ++i )
     {
-        int next = (i+1) % count;
-        int dx = path[next][0] - path[i][0], dy = path[next][1] - path[i][1];
+        int next = (i+1) % map_sections;
+        int dx = map_path[next][0] - map_path[i][0];
+        int dy = map_path[next][1] - map_path[i][1];
         int steps = abs( dx ) + abs( dy ) + 1;
         for ( int j = 0; j < steps; ++j )
         {
-            int x = 6 + path[i][0] + dx * j / steps;
-            int y = 134 + path[i][1] + dy * j / steps;
-            video_box( screen, x, y, 2, 2, dark );
-            video_box( screen, x, y, 1, 1, bright );
+            int x = map_path[i][0] + dx * j / steps;
+            int y = map_path[i][1] + dy * j / steps;
+            mask[y+1][x] = mask[y+1][x+1] = mask[y][x+1] = 1;
+            mask[y][x] = 2;
+        }
+    }
+    for ( int y = 0; y < 64; ++y )
+    {
+        for ( int x = 0; x < 64; ++x )
+        {
+            if ( mask[y][x] )
+            {
+                struct MapDot *dot = &map_dots[map_pixels++];
+                dot->x = 6 + x;
+                dot->y = 134 + y;
+                dot->ink = mask[y][x];
+                if ( dot->y - 1 < map_top )
+                {
+                    map_top = dot->y - 1;
+                }
+                map_bottom = dot->y;
+            }
+        }
+    }
+}
+
+// Update only the map rows where markers were added, moved or removed.
+static int sprite_map( SDL_Surface *screen, const struct Race *race )
+{
+    static Uint8 background[60][64];
+    static Uint8 old[GRID_SIZE][3];
+    Uint8 next[GRID_SIZE][3] = { 0 };
+    if ( sprite_reset )
+    {
+        memset( background, 1, sizeof( background ) );
+        for ( int i = 0; i < map_pixels; ++i )
+        {
+            const struct MapDot *dot = &map_dots[i];
+            background[dot->y-134][dot->x-4] = dot->ink == 2 ? bright : dark;
+        }
+    }
+    for ( int i = 0; i < numcars; ++i )
+    {
+        int at = (int)( i ? race->positions[i-1] : course_position( lap_distance( race->distance ) ) );
+        if ( at >= 0 && at < map_sections )
+        {
+            next[i][0] = 6 + map_path[at][0];
+            next[i][1] = 134 + map_path[at][1];
+            next[i][2] = i ? 0x90 + model_for( i ) * 8 : 0xe7;
+        }
+    }
+    if ( !sprite_reset && !memcmp( old, next, sizeof( next ) ) )
+    {
+        return 0;
+    }
+    if ( sprite_reset )
+    {
+        for ( int y = 0; y < 60; ++y )
+        {
+            memcpy( ui_line( screen, 134 + y ) + 4, background[y], 64 );
+        }
+    }
+    else
+    {
+        for ( int i = 0; i < GRID_SIZE; ++i )
+        {
+            if ( old[i][0] )
+            {
+                int x = old[i][0] - 1;
+                for ( int y = old[i][1] - 1; y <= old[i][1] + 1; ++y )
+                {
+                    memcpy( ui_line( screen, y ) + x, &background[y-134][x-4], 3 );
+                }
+            }
+        }
+    }
+    memcpy( old, next, sizeof( old ) );
+    for ( int i = numcars - 1; i >= 0; --i )
+    {
+        int x = next[i][0];
+        int y = next[i][1];
+        if ( x )
+        {
+            video_box( screen, x - 1, y - 1, 3, 3, next[i][2] );
+            if ( !i )
+            {
+                ui_line( screen, y )[x] = bright;
+            }
+        }
+    }
+    return 1;
+}
+
+// Blit the cached circuit and mark the current positions of the competitors.
+static void circuit_hud( SDL_Surface *screen, const struct Race *race, int cars_on )
+{
+    prepare_map( );
+    if ( !map_sections )
+    {
+        return;
+    }
+    for ( int i = 0; i < map_pixels; ++i )
+    {
+        const struct MapDot *dot = &map_dots[i];
+        Uint8 color = dot->ink == 2 ? bright : dark;
+        if ( screen->w == 320 )
+        {
+            ui_line( screen, dot->y )[dot->x] = color;
+        }
+        else
+        {
+            ui_pixel( screen, dot->x, dot->y, color );
         }
     }
     for ( int i = numcars - 1; i >= 0; --i )
     {
         int at = (int)( i ? race->positions[i-1] : course_position( lap_distance( race->distance ) ) );
-        if ( at >= 0 && at < count )
+        if ( at >= 0 && at < map_sections )
         {
-            int x = 6 + path[at][0], y = 134 + path[at][1];
+            int x = 6 + map_path[at][0], y = 134 + map_path[at][1];
             video_box( screen, x - 1, y - 1, 3, 3, i ? 0x90 + model_for( i ) * 8 : 0xe7 );
             if ( !i )
             {
@@ -792,6 +908,11 @@ static void circuit_hud( SDL_Surface *screen, const struct Race *race, int cars_
     for ( int i = 1; i < numcars; ++i )
     {
         int x = name_x[i], y = name_y[i];
+        if ( aga_crop && aga_zoom && x >= 0 )
+        {
+            x = 160 + (x-160) * 2;
+            y = 100 + (y-100) * 2;
+        }
         if ( gpu_active && race_scale < 8 && x >= 0 )
         {
             x = 160 + (x-160) * race_scale / 8;

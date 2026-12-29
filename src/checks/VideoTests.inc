@@ -86,7 +86,7 @@ static void renderer_sequence( int sample )
             test_key( SDLK_F10, KMOD_NONE );
         }
         test_key( SDLK_s, KMOD_NONE );
-        for ( int i = 0; amiga_rows[i] != RENDERER_ROW; ++i )
+        for ( int i = 1; amiga_rows[i] != RENDERER_ROW; ++i )
         {
             test_key( SDLK_DOWN, KMOD_NONE );
         }

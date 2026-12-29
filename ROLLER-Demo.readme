@@ -1,65 +1,51 @@
-Short:        Fatal Racing demo for 68060, RTG and MiniGL
+Short:        Fatal Racing demo for AGA, RTG and GL
 Uploader:     druid19@gmail.com
 Author:       ROLLER contributors and Daniel 'DrUiD' Betke
 Type:         game/race
-Version:      RC13
+Version:      RC14
 Architecture: m68k-amigaos
-Requires:     AmigaOS 3.x, 68060/FPU, RTG, AHI, US Whiplash demo data
+Requires:     AmigaOS 3.1+, 030+/FPU, AGA or RTG, AHI, US demo data
 
 ROLLER for Amiga - Fatal Racing / Whiplash Demo
 ----------------------------------------------
 
-Race on track 5 with 2, 5, 8 or 16 cars. RC13 combines the software
-renderer and experimental OpenGL in one executable. A graphics card
-with a working MiniGL driver is optional.
+Race on track 5 with 2, 5, 8 or 16 cars. RC14 adds native AGA support
+to the same executable that drives RTG and experimental MiniGL.
 
-This is an independent preview. No original game data, Amiga system
-files or 3D drivers are included. Import the original US Whiplash demo
-on a PC before copying the game to the Amiga.
-
-New in RC13
+New in RC14
 -----------
 
-- Two logos and a 16-car demonstration. F11 plays it again.
-- Main menu, garage, track preview, records and race setup.
-- Esc or CD32 Play opens Configuration during a race.
-- G opens Graphical Detail. S opens Amiga Settings.
-- Sharper menus, HUD text, race results and podium at 640x400.
-- Compact menu lettering at 320x200. Also supports 800x600.
-- SDL 1.2.15-RTG r11 with SDL12RTG.library 1.12, SDK and source.
+- Change video driver during a race with Esc, then S, then Display.
+- AUTO tries RTG first, then AGA. Each driver has its own settings.
+- Five AGA scales. Try FULL 2X4 for a 160x50 race on a 320x200 screen.
+- The compact panel and live map can use AGA hardware sprites.
+- Combined scaling and chunky-to-planar conversion on 040 and 060.
+- ROLLER AGA starts a five-car race. ROLLER Auto opens the front end.
+- SDL 1.2.15-RTG r14 with SDL12RTG.library 1.15, SDK and source.
 
 Installation
 ------------
 
-Extract on a PC. From ROLLER-Demo run with Python 3.10 or later:
+Use your own US Whiplash demo archive. Game data is separate.
+Extract on a PC, open ROLLER-Demo and use Python 3.10 or later.
 
   python build/demo/install.py --source whipdemo.zip --out FatalDemo
 
-Alternatively the importer can fetch and check the demo for you:
+Choose a fresh destination. Transfer FatalDemo with its subdirectories
+and .info files to a writable Amiga disk. Quit SDL programs, back up
+the old library and copy Libs/SDL12RTG.library to LIBS:. Reboot if
+needed. Set up AHI unit 0. Check Version LIBS:SDL12RTG.library FILE.
 
-  python build/demo/install.py --download --out FatalDemo
+Double-click ROLLER Auto with C:IconX or run Execute Start in the
+FatalDemo drawer. Press Space in the main menu to race. Use arrows to
+drive. H switches the panel. Esc opens Configuration. Press G there
+for Graphical Detail or S for Amiga Settings. Select Done in Graphical
+Detail, or Enter in Amiga Settings. Esc resumes from Configuration.
 
-Use a fresh output directory even when upgrading. Transfer FatalDemo
-and Libs/SDL12RTG.library to the Amiga. Keep the .info files.
+Tested under WinUAE with an FPU. The 030 profile uses a 68882.
+OpenGL needs RTG, MiniGL 29.1 or later and a suitable 3D driver.
+The executable targets 68060/FPU. Real hardware feedback is welcome.
 
-Back up any older library, quit SDL programs and install the supplied
-version in LIBS:. Reboot if an old version is still resident. Configure
-AHI unit 0. Check the version with Version LIBS:SDL12RTG.library FILE.
-
-In FatalDemo, double-click a ROLLER icon or use Execute Start in
-AmigaShell. Icons require C:IconX. Auto tries OpenGL and uses software
-if opening MiniGL fails. For an explicit choice try:
-
-  Stack 2097152
-  Track5Cars 5 software 320
-  Track5Cars 5 opengl 640
-
-OpenGL needs MiniGL 29.1 or later and a working 3D driver.
-Use Space on the main menu to start. Drive with the arrow keys.
-F3 changes the camera. F10 opens the main menu. Select Quit to exit.
-See README.md for settings, optional music and build instructions.
-In WinUAE, disable compiled FPU if replays drift. CPU JIT can stay on.
-
+See README.md for controls, settings, build instructions and limits.
 The Amiga port is based on ROLLER. See AUTHORS.txt and LICENSE.
-SDL12-RTG is distributed separately within this archive under its
-own terms. See SDK/COPYING and SDK/CREDITS.
+For SDL12-RTG see SDK/COPYING and SDK/CREDITS.

@@ -1,18 +1,36 @@
-# ROLLER for Amiga · Demo RC13
+# ROLLER for Amiga · Demo RC14
 
 Race on **track 5** with **2, 5, 8 or 16 cars**. The same Amiga executable runs the software renderer and experimental OpenGL. This is an independent AmigaOS 3.x port of [ROLLER](https://github.com/FatalDecomp/ROLLER) for *Fatal Racing*, released in North America as *Whiplash*. Amiga port by DrUiD / HaCra.
 
-[Download Demo RC13](https://github.com/DrUiD-of-HaCra/Roller-FatalRacing-Whiplash-68k/releases/tag/demo-rc13) · [Installation](#installation) · [Controls](#controls) · [Tests](#tests-and-limitations) · [Build](#build-on-a-pc)
+[Download Demo RC14](https://github.com/DrUiD-of-HaCra/Roller-FatalRacing-Whiplash-68k/releases/tag/demo-rc14) · [Installation](#installation) · [Controls](#controls) · [Tests](#tests-and-limitations) · [Build](#build-on-a-pc)
 
 [ROLLER on itch.io](https://druids-cave.itch.io/roller-for-amiga-68k) · [RC13 devlog and replay guide](https://druids-cave.itch.io/roller-for-amiga-68k/devlog/1901645/roller-for-amiga-rc13-take-over-a-replay-and-try-that-corner-again) · [Compare RC2, RC6 and RC13](https://druid-of-hacra.github.io/devlog/roller-amiga-rc2-to-rc13/)
 
+## RC14 on AGA and RTG
+
+One executable supports AGA, CyberGraphX and MiniGL. Start **ROLLER Auto** to restore the saved driver. On a fresh installation AUTO tries RTG first, then AGA. Choose **ROLLER AGA** for a five-car race with FULL 2X4 and software rendering. The **sprites** argument in this launcher controls distant opponents. Hardware sprites for the instruments are independent.
+
+During a race press **Esc**, then **S**. In Display choose **Video Driver**, use the arrow keys and press Enter. Press Esc to resume. On AGA the first row is **AGA Scale**. Apply other changes before switching drivers. If opening a driver fails, the game tries to restore the previous screen.
+
+| AGA Scale | Race samples | On screen |
+| --- | --- | --- |
+| SMALL 1X1 | 160x100 | 160x100 |
+| SMALL 1X2 | 160x50 | 160x100 |
+| FULL 1X1 | 320x200 | 320x200 |
+| FULL 2X2 | 160x100 | 320x200 |
+| FULL 2X4 | 160x50 | 320x200 |
+
+The HUD stays at 320x200. Press **H** for the full instruments. To re-enable the compact panel choose **Esc, G, Panel, Restricted, Done**. With FULL 2X2 or 2X4 the Copper repeats scene rows. The compact panel uses three pairs of hardware sprites in a standard race with opponent names and the profiler off. If channels are unavailable, the software panel remains available.
+
+On a copy of the AGA launch script try `softhud agac2p=0` for the software panel with SDL conversion. The default `hwhud` requests hardware sprites. The game selects SDL on 030 and direct conversion with block comparison on 040/060. Override with `agac2p=1` for direct conversion or `agac2p=2` for block comparison. If a window covers the game, SDL handles the update.
+
 ## SDL runtime
 
-RC13 uses the SDL 1.2.15-RTG r11 SDK and shared SDL12RTG.library 1.12. The startup log reports both the SDL version and the resident Amiga library revision. The minimum revision check remains 1.10 for software rendering. Use the supplied 1.12 library for OpenGL. With the r11 import libraries and the older 1.10 runtime, MiniGL initialization failed on glPushMatrix and Auto selected software. Check for `Renderer=opengl` in the startup log. For a matching rebuild, pass the unpacked r11 MiniGL SDK to `build.py --sdk`.
+Install the included FPU build of **SDL12RTG.library 1.15** from SDL 1.2.15-RTG r14. The startup log identifies the loaded revision. The SDK and corresponding SDL sources are included in the release downloads.
 
-## RC13 opening and menus
+## Opening and menus
 
-Run the importer into a fresh directory. The US demo shows two logos followed by a 16-car demonstration lasting about 50 seconds. Press a key or click to skip the current stage. The main menu replays the race after 30 seconds of inactivity or on F11. Use `Track5Cars attract full auto` to skip the movie and start the race demonstration. Use `Track5Cars menu full auto` to go straight to the menu.
+Run the importer into a fresh directory. The US demo shows two logos followed by a 16-car demonstration lasting about 50 seconds. Press a key or click to skip the current stage. The main menu replays the race after 30 seconds of inactivity or on F11. Use `Track5Cars attract full` to skip the movie and start the race demonstration. Use `Track5Cars menu full` to go straight to the menu.
 
 Esc or CD32 Play during a race opens Configuration. Continue resumes the race. Quit Race returns to the front end. Sound and Controls offer volume and gearbox options. Exit to Workbench asks for confirmation. F10 opens the main menu directly.
 
@@ -48,10 +66,10 @@ Collision, jump and AI behaviour still need comparison with DOS. The menu is ada
 
 ## Installation
 
-Use a **68060 with FPU**, RTG and AHI unit 0. OpenGL requires MiniGL 29.1 or later and a compatible 3D driver. The Software launcher also works without MiniGL.
+Use AmigaOS 3.1 or later, an FPU, AGA or RTG, and AHI unit 0. The program was built for 68060/FPU. WinUAE tests also cover 68030/68882 and 68040. OpenGL requires MiniGL 29.1 or later and a compatible 3D driver. The Software launcher also works without MiniGL.
 
 1. Extract the **ROLLER-Demo.zip** or **ROLLER-Demo.lha** release asset on a PC. GitHub's automatic source download requires a separate build.
-2. Open a terminal inside ROLLER-Demo. Use Python 3.10 or later and the original US Whiplash demo. Choose a new output directory. RC13 imports the menu artwork and additional sound effects.
+2. Open a terminal inside ROLLER-Demo. Use Python 3.10 or later and the original US Whiplash demo. Choose a new output directory. RC14 imports the menu artwork and additional sound effects.
 
 ~~~text
 python build/demo/install.py --source whipdemo.zip --out FatalDemo
@@ -64,34 +82,33 @@ python build/demo/install.py --download --out FatalDemo
 ~~~
 
 3. Transfer FatalDemo to the Amiga with all subdirectories and .info files. Keep this installation private. The converted files contain original game data.
-4. Back up your existing SDL12RTG.library and quit SDL programs. Copy the supplied **Libs/SDL12RTG.library** to **LIBS:**. Reboot to clear older resident versions. Run `Version LIBS:SDL12RTG.library FILE` to check for **1.12**. RC6 shipped with 1.10.
+4. Back up your existing SDL12RTG.library and quit SDL programs. Copy the supplied **Libs/SDL12RTG.library** to **LIBS:**. Reboot to clear older resident versions. Run `Version LIBS:SDL12RTG.library FILE` to check for **1.15**.
 5. Configure AHI unit 0 and open FatalDemo. Double-click one of the icons below. They use C:IconX. In AmigaShell, change to FatalDemo and run `Execute Start` for Auto.
 
 | Workbench icon | When to use it |
 | --- | --- |
-| ROLLER Auto | Try OpenGL first and fall back to software if the context cannot open. |
-| ROLLER Software | Force the 68060 renderer, including on machines with 3D drivers. |
+| ROLLER Auto | Restore the saved choice or use RTG then AGA. |
+| ROLLER AGA | Start a five-car race on AGA with FULL 2X4. |
+| ROLLER Software | Force RTG software rendering. |
 | ROLLER OpenGL | Require MiniGL. A setup error ends the program and prints a diagnostic. |
 
 **Optional music** requires NumPy and a local helper built from `tools/Music.cpp` with libADLMIDI. Add `--music Music.exe` to either import command. Sound effects work without music.
 
 ## Amiga Settings
 
-Press **S** in the main menu or during pause. Select a row with up/down, change with left/right and switch tabs with Tab or green. Mouse clicks toggle boxes, drag sliders and select tabs. Enter or red applies and saves all three pages to Video.cfg. Escape or blue discards the draft. Close setup with F10 to resume the same race.
+Press **S** in the main menu or during pause. Select a row with up/down, change with left/right and switch tabs with Tab or green. Mouse clicks toggle boxes, drag sliders and select tabs. Enter or red applies and saves the active driver profile. Escape or blue discards the draft. Close setup with F10 to resume the same race.
 
 | Page | Settings |
 | --- | --- |
-| Display | Fullscreen, view preset, depth, terrain, light UV, roof UV, renderer, FPS |
+| Display | Fullscreen, view preset, depth, terrain, light UV, roof UV, video driver, FPS |
 | Renderer | Left and right walls, cars, scenery, car and scenery distances, distant car models, LOD distance, profiler |
 | Mipmaps | Mip depth, global cap and four individual texture caps |
 
-The header shows the current renderer. Change Renderer on Display during a race. Auto tries OpenGL and falls back to software on initialization failure. Software forces CPU rendering. OpenGL requires MiniGL. The header identifies QuarkTex NG when the loaded library reports it. The launcher's renderer argument takes precedence at startup. Starting without a renderer argument restores the saved selection. MiniGL uses its own texture and depth handling. The page labels CPU raster settings when using OpenGL. The global cap shows CUSTOM when individual limits differ. Reducing the mip depth can raise the minimum texture widths. Changing a cap can enable mipmapping.
-
-Normal launches restore Video.cfg before opening the display. An explicit command line size overrides the saved size and window mode. K outside the menu also saves live video settings. Rename Video.cfg to reset video overrides. Benchmark runs use command line options. Run `Track5Cars videocheck opengl` from a test installation to exercise five mode changes and a cancelled edit. This test writes qaVideo.cfg and BMP files. `Track5Cars frontcheck software` checks 38 menu and driving states and saves a screenshot of each. Use a disposable installation.
+VideoDriver.cfg stores the preferred device. VideoAGA.cfg, VideoRTG.cfg and VideoGL.cfg store separate settings. Rename these files to reset the corresponding preferences. Keep a backup of Video.cfg when upgrading. The explicit renderer and size arguments bypass automatic profile selection. The legacy command-line argument `auto` tries MiniGL first. Omit it for normal driver selection. CPU raster settings apply to software rendering.
 
 ## Video and texture settings
 
-The launchers start at 320×200. For a different mode use AmigaShell. These examples use bare renderer defaults. To keep the icon preset at a different resolution, append `640` or `800` to the Track5Cars line in a copy of the launcher.
+New profiles start at 320×200. For a different mode use AmigaShell. These examples use bare renderer defaults. To keep the icon preset at a different resolution, append `640` or `800` to the Track5Cars line in a copy of the launcher.
 
 ~~~text
 Stack 2097152
@@ -100,7 +117,7 @@ Track5Cars 5 opengl 640
 Track5Cars 5 auto 800
 ~~~
 
-The three choices are 320×200, 640×400 and 800×600. Larger modes need more video memory. The intro and sky use a 320×200 source. Software races still project onto the original coordinate grid. The OpenGL path draws race geometry through MiniGL.
+The RTG choices are 320×200, 640×400 and 800×600. Larger modes need more video memory. The intro and sky use a 320×200 source. Software races still project onto the original coordinate grid. The OpenGL path draws race geometry through MiniGL.
 
 At 640×400 the menus, pause screen, settings, HUD text and results use the original DOS font from `menu640.bin`. The game scales this interface to 800×600. Instrument sprites retain their original resolution. At 320×200 the menu uses a compact 5×7 font.
 
@@ -114,7 +131,7 @@ Track5Cars full software mip=7 mipbg=32 mipwalls=64 miproad=128 mipcars=64 lod=s
 
 ## Tests and limitations
 
-RC13 was tested in WinUAE with the software renderer and QuarkTex NG. The tests cover the menu, mode changes, a short solo replay and record storage. In WinUAE, turn off compiled FPU if replays drift. CPU JIT can stay enabled.
+RC14 was tested in WinUAE with the software renderer and QuarkTex NG. The tests cover the menu, mode changes, a short solo replay and record storage. In WinUAE, turn off compiled FPU if replays drift. CPU JIT can stay enabled.
 
 Earlier RC2 tests covered the track 5 grid with 16 cars at all three resolutions in Software, QuarkTex and separate Wazp3D sessions. Auto fell back to the CPU when MiniGL was missing. The launch icons were read with icon.library. These checks cover loading and short runs. Real 68060 and graphics card testing is still needed.
 

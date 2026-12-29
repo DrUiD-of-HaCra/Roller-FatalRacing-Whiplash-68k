@@ -1,4 +1,4 @@
-"""Create three classic two-plane Workbench project icons for IconX."""
+"""Create four classic two-plane Workbench project icons for IconX."""
 
 from pathlib import Path
 import struct
@@ -52,5 +52,5 @@ def draw( label ):
     return data
 
 if __name__ == "__main__":
-    for name, label in (("Auto", "AU"), ("Software", "SW"), ("OpenGL", "GL")):
+    for name, label in (("Auto", "AU"), ("AGA", "AG"), ("Software", "SW"), ("OpenGL", "GL")):
         (target / ("ROLLER " + name + ".info")).write_bytes( draw( label ) )

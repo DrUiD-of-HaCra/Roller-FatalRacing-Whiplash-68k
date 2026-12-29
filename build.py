@@ -9,7 +9,7 @@ root = Path( __file__ ).resolve( ).parent
 src = root / "src"
 folders = ("amiga", "game", "ui", "track", "physics", "render", "checks", "roller-adapted", "roller")
 units = (
-    "Native", "amiga/Display", "physics/motor", "roller/engines",
+    "Native", "amiga/Display", "amiga/Scan", "physics/motor", "roller/engines",
     "render/Cars", "roller/carplans", "roller/polyf", "render/PolyFixed"
 )
 
@@ -64,7 +64,7 @@ def main( ):
         sdk = sdk / "SDK"
     for name in ("include/SDL/SDL.h", "lib/libSDL12RTG.a", "lib/libGL.a"):
         if not (sdk / name).is_file( ):
-            parser.error( f"Missing {sdk / name}. Pass --sdk with the SDL12-RTG SDK from the RC6 release" )
+            parser.error( f"Missing {sdk / name}. Pass --sdk with the SDL12-RTG SDK from the RC14 release" )
     build( args.edition, args.cc, sdk, args.renderer )
 
 if __name__ == "__main__":

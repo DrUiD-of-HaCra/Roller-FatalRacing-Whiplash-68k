@@ -1,5 +1,6 @@
 #include <SDL/SDL.h>
 #include <exec/libraries.h>
+#include <exec/execbase.h>
 #include <stdio.h>
 #include "Profile.h"
 #include "Track.h"
@@ -37,6 +38,22 @@ static void native_text( SDL_Surface *screen, int x, int y, const char *text, in
 
 // Fill a rectangle using the logical 320 by 200 layout.
 static void video_box( SDL_Surface *screen, int x, int y, int w, int h, int color );
+
+static unsigned char scan_row[201];
+static int packed_hud, sprite_active, sprite_reset, sprite_option = 1;
+static Uint8 sprite_pixels[320*200], sprite_pens[256];
+static SDL_Color sprite_colors[256];
+static unsigned short pairs[256];
+
+// Upload changed rows of the compact panel to allocated DMA channels.
+extern void upload_panel( const Uint8 *pixels, int changed );
+
+// Map a physical HUD line to its own row in the packed AGA surface.
+static inline Uint8 *ui_line( SDL_Surface *screen, int y )
+{
+    int row = packed_hud ? scan_row[y] : y;
+    return (Uint8 *)screen->pixels + row * screen->pitch;
+}
 
 #include "Profiler.inc"
 #define sections track_count
@@ -85,7 +102,7 @@ static void ui_pixel( SDL_Surface *screen, int x, int y, int color )
         return;
     }
     int scale = screen->w / 320;
-    Uint8 *dst = (Uint8 *)screen->pixels + (y * screen->pitch + x) * scale;
+    Uint8 *dst = ui_line( screen, y * scale ) + x * scale;
     dst[0] = color;
     if ( scale == 2 )
     {
@@ -135,7 +152,7 @@ static void pixel_box( SDL_Surface *screen, int x, int y, int w, int h, int colo
 {
     for ( int i = 0; i < h; ++i )
     {
-        memset( (unsigned char *)screen->pixels + (y+i) * screen->pitch + x, color, w );
+        memset( ui_line( screen, y + i ) + x, color, w );
     }
 }
 
@@ -188,6 +205,38 @@ static SDL_Surface *output;
 static unsigned char *race_image;
 static int requested_gl = -1;
 static int explicit_size, explicit_renderer, quark_active;
+int aga_crop;
+static int aga_series, aga_choice = -1, aga_photo, aga_frames = 24, aga_steps, aga_late, aga_last = 9;
+static int aga_live = 1;
+static int aga_zoom, aga_native, aga_billboards, aga_minimal;
+static int aga_was_small;
+static int aga_copper, scan_active, scan_proof;
+static int scan_style, aga_panel = 1, small_partial;
+static int double_mode = -1;
+static const Uint8 *double_frame;
+static int bands_valid;
+static unsigned long band_rows;
+
+// Invalidate the direct bitmap cache after SDL draws the starting lights.
+extern void invalidate_double( void );
+
+// Submit scene rows directly to the visible planar bitmap.
+extern int present_double( const Uint8 *frame, const Uint8 *rows, int stride, int delta );
+
+// Begin the measured block histogram.
+extern void reset_double_stats( void );
+
+// Write the block histogram to the benchmark log.
+extern void print_double_stats( void );
+
+// Activate vertical line repetition on the current AGA viewport.
+extern int start_scan( SDL_Surface *s, int repeat, const unsigned char *rows, const Uint8 *pens );
+
+// Remove line repetition before releasing the SDL display.
+extern void stop_scan( void );
+
+static unsigned long aga_present;
+static const char *aga_names[] = { "full", "double", "sprint", "low16", "road16", "road5", "road1", "flat16", "flat5", "flat1" };
 static int start_menu, menu_test, front_test, opening;
 static SDL_Surface *canvas;
 
@@ -198,7 +247,64 @@ void choose_renderer( int *argc, const char **argv )
     for ( int i = 1; i < *argc; ++i )
     {
         const char *arg = argv[i];
-        if ( !strcmp( arg, "opening" ) || !strcmp( arg, "attract" ) )
+        if ( !strcmp( arg, "zoom2" ) || !strcmp( arg, "copper" ) || !strcmp( arg, "copper4" ) )
+        {
+            aga_copper = strcmp( arg, "zoom2" ) != 0;
+            aga_zoom = 1;
+            aga_native = strcmp( arg, "copper4" ) != 0;
+        }
+        else if ( !strcmp( arg, "agapanel=0" ) || !strcmp( arg, "agapanel=1" ) || !strcmp( arg, "agapanel=2" ) )
+        {
+            aga_panel = arg[9] - '0';
+        }
+        else if ( !strcmp( arg, "hwhud" ) || !strcmp( arg, "softhud" ) )
+        {
+            sprite_option = !strcmp( arg, "hwhud" );
+        }
+        else if ( !strcmp( arg, "agac2p=0" ) || !strcmp( arg, "agac2p=1" ) || !strcmp( arg, "agac2p=2" ) )
+        {
+            double_mode = arg[7] - '0';
+        }
+        else if ( !strcmp( arg, "native160" ) )
+        {
+            aga_native = 1;
+        }
+        else if ( !strcmp( arg, "sprites" ) )
+        {
+            aga_billboards = 1;
+        }
+        else if ( !strcmp( arg, "minimal" ) )
+        {
+            aga_minimal = 1;
+        }
+        else if ( !strcmp( arg, "agaseries" ) )
+        {
+            aga_series = 1;
+            aga_choice = 4;
+        }
+        else if ( !strcmp( arg, "agafixed" ) )
+        {
+            aga_live = 0;
+        }
+        else if ( !strcmp( arg, "agacheck" ) )
+        {
+            aga_frames = 90;
+        }
+        else if ( !strcmp( arg, "scanproof" ) )
+        {
+            scan_proof = 1;
+            aga_photo = 1;
+        }
+        else if ( !strcmp( arg, "agashot" ) )
+        {
+            aga_photo = 1;
+        }
+        else if ( !strncmp( arg, "aga=", 4 ) && arg[4] >= '0' && arg[4] <= '9' && !arg[5] )
+        {
+            aga_choice = arg[4] - '0';
+            aga_frames = 45;
+        }
+        else if ( !strcmp( arg, "opening" ) || !strcmp( arg, "attract" ) )
         {
             opening = !strcmp( arg, "opening" ) ? 1 : 2;
             start_menu = 1;
@@ -286,12 +392,180 @@ void expand_layer( unsigned char *dst, const unsigned char *src, int pitch, int 
     }
 }
 
+// Keep the viewport live and convert only changed lines in its four margins.
+static void present_small( SDL_Surface *screen )
+{
+    static const SDL_Rect margins[] = {
+        { 224, 3, 96, 30 }, { 0, 134, 96, 60 }, { 256, 167, 64, 30 }, { 64, 190, 192, 5 }
+    };
+    static Uint8 shadow[96*30 + 80*60 + 64*30 + 192*5];
+    Uint8 *old = shadow;
+    SDL_Rect dirty[5] = { { 64, 50, 192, 100 } };
+    int count = 1;
+    for ( int i = 0; i < 4; ++i )
+    {
+        SDL_Rect area = margins[i];
+        // The aligned map rectangle includes 16 pixels of the moving viewport.
+        int width = i == 1 ? 80 : area.w;
+        int first = area.h;
+        int last = -1;
+        Uint8 *src = ui_line( screen, area.y ) + area.x;
+        for ( int y = 0; y < area.h; ++y )
+        {
+            if ( !aga_was_small || memcmp( old, src, width ) )
+            {
+                memcpy( old, src, width );
+                if ( first > y )
+                {
+                    first = y;
+                }
+                last = y;
+            }
+            old += width;
+            src += screen->pitch;
+        }
+        if ( last >= first )
+        {
+            area.y += first;
+            area.h = last - first + 1;
+            dirty[count++] = area;
+        }
+    }
+    if ( aga_was_small )
+    {
+        SDL_UpdateRects( screen, count, dirty );
+    }
+    else
+    {
+        SDL_UpdateRect( screen, 0, 0, 320, 200 );
+    }
+}
+
+// Expand one row into an SDL surface for overlays, screenshots or the fallback path.
+static void expand_scene_row( SDL_Surface *screen, int row, const Uint8 *src )
+{
+    Uint16 *dst = (Uint16 *)( (Uint8 *)screen->pixels + row * screen->pitch );
+    for ( int x = 0; x < 160; ++x )
+    {
+        dst[x] = pairs[src[x]];
+    }
+}
+
+// Fill all rows omitted by the direct converter on transition to SDL.
+static void restore_scene_rows( SDL_Surface *screen )
+{
+    for ( int y = 0; y < 200; y += scan_active )
+    {
+        if ( scan_row[y+scan_active] == scan_row[y] + 1 )
+        {
+            expand_scene_row( screen, scan_row[y], double_frame + (50+y/2) * 320 + 80 );
+        }
+    }
+}
+
+// Group successive native scanlines into full-width SDL updates.
+static void present_bands( SDL_Surface *screen )
+{
+    SDL_Rect bands[51];
+    int count = 0;
+    for ( int y = 0; y < 200; y += scan_active )
+    {
+        int row = scan_row[y];
+        int n = scan_row[y+scan_active] - row;
+        if ( n > 1 )
+        {
+            if ( count && bands[count-1].y + bands[count-1].h == row )
+            {
+                bands[count-1].h += n;
+            }
+            else
+            {
+                bands[count++] = (SDL_Rect){ 0, row, 320, n };
+            }
+        }
+    }
+    if ( sprite_active && double_mode == 2 )
+    {
+        static Uint8 shadow[24][320];
+        int slot = 0;
+        int used = 0;
+        for ( int i = 0; i < count; ++i )
+        {
+            SDL_Rect area = bands[i];
+            int first = area.h;
+            int last = -1;
+            for ( int y = 0; y < area.h; ++y, ++slot )
+            {
+                const Uint8 *src = ui_line( screen, area.y + y );
+                if ( slot < 24 )
+                {
+                    if ( bands_valid && !memcmp( src, shadow[slot], 320 ) )
+                    {
+                        continue;
+                    }
+                    memcpy( shadow[slot], src, 320 );
+                }
+                if ( first > y )
+                {
+                    first = y;
+                }
+                last = y;
+            }
+            if ( last >= first )
+            {
+                area.y += first;
+                area.h = last - first + 1;
+                bands[used++] = area;
+            }
+        }
+        bands_valid = 1;
+        count = used;
+    }
+    for ( int i = 0; i < count; ++i )
+    {
+        band_rows += bands[i].h;
+    }
+    if ( count )
+    {
+        SDL_UpdateRects( screen, count, bands );
+    }
+}
+
 // Composite at the original HUD coordinates over the native software image.
 static int present_indexed( SDL_Surface *screen, int intro )
 {
     if ( !output )
     {
-        SDL_UpdateRect( screen, 0, 0, screen->w, screen->h );
+        if ( scan_active )
+        {
+            if ( double_frame && present_double( double_frame, scan_row, scan_active, double_mode == 2 ) )
+            {
+                present_bands( screen );
+            }
+            else
+            {
+                bands_valid = 0;
+                if ( double_frame )
+                {
+                    if ( SDL_LockSurface( screen ) < 0 )
+                    {
+                        return 0;
+                    }
+                    restore_scene_rows( screen );
+                    SDL_UnlockSurface( screen );
+                }
+                SDL_UpdateRect( screen, 0, 0, 320, scan_row[200] );
+            }
+        }
+        else if ( small_partial )
+        {
+            present_small( screen );
+        }
+        else
+        {
+            SDL_UpdateRect( screen, 0, 0, screen->w, screen->h );
+        }
+        aga_was_small = small_partial;
         return 1;
     }
     if ( !intro && half_rows )
@@ -350,6 +624,9 @@ static int present_indexed( SDL_Surface *screen, int intro )
 // Free only the scratch surface. SDL owns the display and context.
 static void close_direct_display( void )
 {
+    stop_scan( );
+    sprite_active = 0;
+    scan_active = 0;
     if ( gpu_active )
     {
         end_direct( );
@@ -441,8 +718,8 @@ static SDL_Surface *video_mode( int full, SDL_Color *colors )
         if ( !output && !full )
         {
             printf( "Reopening RTG window: %s\n", SDL_GetError( ) );
-            SDL_QuitSubSystem( SDL_INIT_VIDEO );
-            if ( SDL_InitSubSystem( SDL_INIT_VIDEO ) == 0 )
+            char backend[32];
+            if ( SDL_VideoDriverName( backend, sizeof( backend ) ) && SDL_VideoInit( backend, 0 ) == 0 )
             {
                 output = SDL_SetVideoMode( video_width, video_height, 8, SDL_SWSURFACE );
             }
@@ -477,6 +754,7 @@ static SDL_Surface *video_mode( int full, SDL_Color *colors )
 
 #include "DisplayTests.inc"
 #include "Video.inc"
+#include "Drivers.inc"
 #include "Front.inc"
 #include "Detail.inc"
 #include "FrontTests.inc"
@@ -521,6 +799,124 @@ static int palette( SDL_Color *colors )
         }
     }
     return 1;
+}
+
+// Swap the compact HUD colors into the sprite bank while preserving the original RGB image.
+static int sprite_palette( const SDL_Color *colors )
+{
+    const Uint8 indices[] = { dark, bright, 144, 152, 160, 168, 176, 184, 192, 200, 231, 125, 243 };
+    for ( int i = 0; i < 256; ++i )
+    {
+        sprite_pens[i] = i;
+    }
+    for ( int i = 0; i < 13; ++i )
+    {
+        int pen = indices[i];
+        if ( (pen >= 16 && pen < 32) || pen == 1 || sprite_pens[pen] != pen )
+        {
+            return 0;
+        }
+        sprite_pens[17+i] = pen;
+        sprite_pens[pen] = 17 + i;
+    }
+    for ( int i = 0; i < 256; ++i )
+    {
+        sprite_colors[i] = colors[sprite_pens[i]];
+    }
+    return 1;
+}
+
+// Draw the existing compact panel and map in their native coordinates for sprite DMA.
+static void draw_sprite_panel( const struct Race *race )
+{
+    static SDL_Surface layer;
+    layer.w = layer.pitch = 320;
+    layer.h = 200;
+    layer.pixels = sprite_pixels;
+    int changed = compact_panel( &layer, race );
+    changed |= sprite_map( &layer, race );
+    if ( changed )
+    {
+        upload_panel( sprite_pixels, changed );
+    }
+    sprite_reset = 0;
+}
+
+// Include DMA pixels in the reference image used for emulator validation.
+static void composite_capture( SDL_Surface *screen )
+{
+    for ( int y = 0; y < 200; ++y )
+    {
+        Uint8 *dst = ui_line( screen, y );
+        for ( int x = 0; x < 320; ++x )
+        {
+            Uint8 pixel = sprite_pixels[y*320+x];
+            if ( pixel != 1 )
+            {
+                dst[x] = sprite_pens[pixel];
+            }
+        }
+    }
+}
+
+enum
+{
+    SCAN_COMPACT = 1, SCAN_FULL = 2, SCAN_LIGHTS = 4, SCAN_STATUS = 8, SCAN_MESSAGE = 16, SCAN_SPRITES = 32
+};
+
+// Reserve a distinct bitmap row for every line touched by the overlay.
+static void build_scan_rows( int repeat, int style )
+{
+    int row = 0;
+    int previous = 0;
+    for ( int y = 0; y < 200; ++y )
+    {
+        int native = y >= 3 && y <= 7;
+        if ( style & SCAN_COMPACT )
+        {
+            native |= (y >= 12 && y <= 32 && ((y-12)&7) < 5) ||
+                      (y >= map_top && y <= map_bottom) || (y >= 167 && y <= 196);
+        }
+        if ( style & SCAN_FULL )
+        {
+            native |= y < 57 || y >= 120;
+        }
+        if ( style & SCAN_LIGHTS )
+        {
+            native |= y >= 50 && y < 80;
+        }
+        if ( style & SCAN_STATUS )
+        {
+            native |= y >= 166 && y <= 185;
+        }
+        if ( style & SCAN_MESSAGE )
+        {
+            native |= y >= 65 && y <= 69;
+        }
+        native |= y >= 190 && y <= 194;
+        // The start lights fill identical rows 50 through 59, even in 2x4.
+        int light_edge = (style & SCAN_SPRITES) && y == 50;
+        if ( y && (native || previous || light_edge || y % repeat == 0) )
+        {
+            ++row;
+        }
+        scan_row[y] = row;
+        previous = native;
+    }
+    scan_row[200] = row + 1;
+}
+
+// Restore the visible scanlines in a diagnostic capture after presentation.
+static void expand_scan_capture( SDL_Surface *screen )
+{
+    Uint8 *pixels = screen->pixels;
+    for ( int y = 199; y >= 0; --y )
+    {
+        if ( scan_row[y] != y )
+        {
+            memcpy( pixels + y * screen->pitch, pixels + scan_row[y] * screen->pitch, 320 );
+        }
+    }
 }
 
 // Play the selected track or run a fixed-step replay and profile live frames.
@@ -597,7 +993,7 @@ int drive_display( int replay, int preset, int audio )
 #else
     enum { RACE_SAMPLES = 45 };
 #endif
-    const int samples = max_test ? INTRO_SAMPLES : (sample_intro ? 45 : RACE_SAMPLES);
+    const int samples = aga_choice >= 0 ? aga_frames : max_test ? INTRO_SAMPLES : (sample_intro ? 45 : RACE_SAMPLES);
     const int stride = max_test ? BENCH_STRIDE : 40;
     Uint32 durations[RACE_SAMPLES > INTRO_SAMPLES ? RACE_SAMPLES : INTRO_SAMPLES];
     if ( replay == 8 )
@@ -631,7 +1027,42 @@ int drive_display( int replay, int preset, int audio )
         printf( "Palette or video error %s\n", SDL_GetError( ) );
         return 20;
     }
-    SDL_Surface *screen = video_mode( speed_test || start_full, colors );
+    driver_menu = !replay && !video_test && !tour_check && !front_test && !menu_test &&
+                  !pad_test && !intro_test && !intro_bench && !speed_test;
+    int use_profile = driver_menu && !explicit_renderer && !explicit_size && aga_choice < 0;
+    SDL_Surface *screen = NULL;
+    initial_video = video_snapshot( NULL, half_rows * 2 + short_view, saved_options );
+    if ( use_profile )
+    {
+        int choice = DRIVER_AUTO;
+        if ( !get_record( "VideoDriver.cfg", &choice, sizeof( choice ) ) || (unsigned)choice >= DRIVER_COUNT )
+        {
+            choice = DRIVER_AUTO;
+        }
+        struct DriverProfile profile;
+        int driver;
+        screen = select_driver( choice, &driver, &profile, NULL, colors );
+        if ( !screen && choice != DRIVER_AUTO )
+        {
+            choice = DRIVER_AUTO;
+            screen = select_driver( choice, &driver, &profile, NULL, colors );
+        }
+        if ( screen )
+        {
+            selected_driver = choice;
+            saved_options = restore_driver( &profile, driver );
+        }
+        else
+        {
+            close_direct_display( );
+            SDL_Quit( );
+            return 20;
+        }
+    }
+    else
+    {
+        screen = video_mode( speed_test || start_full, colors );
+    }
     if ( !screen && start_full && !speed_test )
     {
         screen = video_mode( 0, colors );
@@ -664,6 +1095,20 @@ int drive_display( int replay, int preset, int audio )
     }
     SDL_Joystick *pad = !replay && !intro_test && !intro_bench && !speed_test ? open_pad( ) : NULL;
     unsigned previous_pad = 0;
+    char driver[40] = { 0 };
+    SDL_VideoDriverName( driver, sizeof( driver ) );
+    if ( !use_profile )
+    {
+        active_driver = !strcmp( driver, "AGA" ) ? DRIVER_AGA : gpu_active ? DRIVER_GL : DRIVER_RTG;
+        selected_driver = active_driver;
+        if ( driver_menu )
+        {
+            requested_gl = gpu_active ? 1 : 0;
+        }
+    }
+    printf( "driver=%s w=%d h=%d bpp=%d full=%d clock=%lu\n", driver, screen->w, screen->h,
+            screen->format->BitsPerPixel, !!(screen->flags&SDL_FULLSCREEN), frequency );
+    fflush( stdout );
     int sound = audio && start_engine( );
     struct Race race;
     start_grid( &race, replay );
@@ -676,6 +1121,7 @@ int drive_display( int replay, int preset, int audio )
     {
         toggle_csv( );
     }
+    int pointer_visible = 0;
     Uint32 previous = SDL_GetTicks( );
     Uint32 wall_start = previous;
     if ( opening && intro_number )
@@ -699,6 +1145,53 @@ int drive_display( int replay, int preset, int audio )
     int request_intro = 0, attract_runs = 0;
     while ( running )
     {
+        if ( !sample && aga_choice >= 0 )
+        {
+            int m = aga_choice;
+            int tiny = m >= 4;
+            int basic = m >= 3;
+            numcars = m == 6 || m == 9 ? 1 : (m == 5 || m == 8 ? 5 : 16);
+            half_rows = m != 0 && !aga_native;
+            short_view = m >= 2 ? 2 : 0;
+            view_size = tiny ? 0 : 4;
+            limits.road = basic ? 12 : 0;
+            limits.cars = basic ? 12 : 0;
+            limits.scenery = basic ? 12 : 0;
+            limits.threshold = aga_billboards ? 1 : (basic ? 6 : 12);
+            limits.hide_buildings = limits.hide_glass = limits.hide_horizon = basic;
+            limits.hide_shadows = limits.hide_clouds = limits.affine = basic;
+            limits.flat_walls = limits.flat_buildings = limits.flat_land = basic;
+            name_mode = basic ? 0 : 1;
+            panel_hidden = basic && (!tiny || !aga_panel);
+            if ( tiny )
+            {
+                compact_hud = aga_panel != 2;
+            }
+            preset = m >= 7 ? 11 : (basic ? 15 : 63);
+            if ( aga_billboards )
+            {
+                preset |= 16;
+            }
+            if ( aga_minimal )
+            {
+                preset &= ~3;
+            }
+            mask = preset & 3;
+            textured = (preset>>2) & 1;
+            flags = preset >> 3;
+            start_grid( &race, replay );
+            chase_reset( );
+            carry_ms = 0;
+            aga_steps = 0;
+            aga_late = 0;
+            aga_present = 0;
+            aga_was_small = 0;
+            previous = SDL_GetTicks( );
+        }
+        if ( !sample && driver_menu )
+        {
+            report_driver( "Startup" );
+        }
         int home = menu.open && intro_number && !video.open && !records_open && !pause_page && page == HOME_PAGE;
         if ( !home )
         {
@@ -1134,6 +1627,11 @@ int drive_display( int replay, int preset, int audio )
                 if ( menu.open && !records_open && (key == SDLK_s || key == SDLK_g) )
                 {
                     video = (struct VideoPanel){ .open = key == SDLK_g ? 2 : 1 };
+                    driver_notice = NULL;
+                    video.driver = selected_driver;
+                    video.aga = driver_menu && active_driver == DRIVER_AGA && video_width == 320;
+                    video.row = video_first( &video, 0 );
+                    video.scale = aga_layout( );
                     video.draft = video_snapshot( screen, menu.quality, mask + 4 * textured + 8 * flags );
                     continue;
                 }
@@ -1294,8 +1792,11 @@ int drive_display( int replay, int preset, int audio )
                         saved_round = checkpoint( &cup, tour_check ? "qaTourA.sav" : "TourA.sav", tour_check ? "qaTourB.sav" : "TourB.sav" );
                     }
                     video.draft = video_snapshot( screen, half_rows * 2 + short_view, mask + 4 * textured + 8 * flags );
-                    message( save_settings( mask + 4 * textured + 8 * flags ) &&
-                             put_record( video_path, &video.draft, sizeof( video.draft ) ) ? "CONFIG SAVED" : "CONFIG WRITE FAILED" );
+                    int options = mask + 4 * textured + 8 * flags;
+                    struct DriverProfile profile = capture_driver( screen, options );
+                    int saved = driver_menu ? save_driver( &profile, active_driver, selected_driver ) :
+                                put_record( video_path, &video.draft, sizeof( video.draft ) );
+                    message( save_settings( options ) && saved ? "CONFIG SAVED" : "CONFIG WRITE FAILED" );
                     break;
                 case SDLK_n:
                     if ( practice && replay_slot == source_slot )
@@ -1559,6 +2060,52 @@ int drive_display( int replay, int preset, int audio )
             break;
         }
         end_stage( INPUT, input_start );
+        if ( commit_video && driver_menu && video.driver != selected_driver )
+        {
+            int old_driver = active_driver;
+            int options = mask + 4 * textured + 8 * flags;
+            struct DriverProfile prior = capture_driver( screen, options );
+            struct DriverProfile next;
+            int destination;
+            screen = select_driver( video.driver, &destination, &next, &prior, colors );
+            if ( screen )
+            {
+                int saved = old_driver == destination ||
+                            put_record( profile_files[old_driver], &prior, sizeof( prior ) );
+                selected_driver = video.driver;
+                int bits = restore_driver( &next, destination );
+                mask = bits & 3;
+                textured = (bits>>2) & 1;
+                flags = bits >> 3;
+                menu.quality = half_rows * 2 + short_view;
+                saved &= save_driver( &next, active_driver, selected_driver );
+                video.open = 0;
+                message( saved ? "VIDEO DRIVER SAVED" : "VIDEO WRITE FAILED" );
+                report_driver( "Switched" );
+            }
+            else
+            {
+                screen = open_driver( old_driver, &prior, colors );
+                if ( !screen )
+                {
+                    puts( "Could not restore the previous screen" );
+                    failed = 1;
+                    break;
+                }
+                restore_driver( &prior, old_driver );
+                video.driver = selected_driver;
+                driver_notice = " DRIVER UNAVAILABLE   PREVIOUS DISPLAY RESTORED ";
+                report_driver( "Restored" );
+            }
+            commit_video = 0;
+            change_mode = 0;
+            pointer_visible = 0;
+            current_palette = -1;
+            menu_palette = -1;
+            reset_window( );
+            previous = SDL_GetTicks( );
+            begin_frame( );
+        }
         if ( target != track_number || change_mode )
         {
             if ( target != track_number )
@@ -1621,13 +2168,44 @@ int drive_display( int replay, int preset, int audio )
         }
         if ( commit_video )
         {
+            int change_scale = video.aga && video.open == 1 && video.scale != aga_layout( );
+            int keep_sampling = video.aga && menu.quality == video.draft.value[QUALITY_ROW];
+            int old_lod = limits.threshold;
+            int old_half = half_rows;
+            int old_short = short_view;
             int bits = apply_video( video.draft.value );
+            if ( keep_sampling )
+            {
+                half_rows = old_half;
+                short_view = old_short;
+            }
+            if ( video.aga && old_lod == 1 && !video.draft.value[FAR_ROW] )
+            {
+                limits.threshold = old_lod;
+            }
             mask = bits & 3;
             textured = (bits>>2) & 1;
             flags = bits >> 3;
             menu.quality = video.draft.value[QUALITY_ROW];
+            if ( change_scale )
+            {
+                apply_aga_layout( &menu, video.scale );
+                video.draft.value[VIEW_ROW] = view_size;
+                video.draft.value[QUALITY_ROW] = menu.quality;
+            }
             video.open = 0;
-            message( put_record( video_path, &video.draft, sizeof( video.draft ) ) ? "VIDEO SAVED" : "VIDEO WRITE FAILED" );
+            int saved;
+            if ( driver_menu )
+            {
+                struct DriverProfile profile = capture_driver( screen, bits );
+                saved = save_driver( &profile, active_driver, selected_driver );
+                report_driver( saved ? "Saved" : "WriteFailed" );
+            }
+            else
+            {
+                saved = put_record( video_path, &video.draft, sizeof( video.draft ) );
+            }
+            message( saved ? "VIDEO SAVED" : "VIDEO WRITE FAILED" );
             previous = SDL_GetTicks( );
         }
         Uint32 now = SDL_GetTicks( );
@@ -1654,7 +2232,8 @@ int drive_display( int replay, int preset, int audio )
         {
             elapsed_ms = 500;
         }
-        float dt = replay ? 0.04f : elapsed_ms * 0.001f;
+        int fixed_step = replay && !(aga_choice >= 0 && aga_live);
+        float dt = fixed_step ? 0.04f : elapsed_ms * 0.001f;
         previous = now;
         unsigned long keys_start = begin_stage( );
         Uint8 *keys = SDL_GetKeyState( NULL );
@@ -1671,7 +2250,7 @@ int drive_display( int replay, int preset, int audio )
         int landed = race.flight.landings;
         int impacts = race.contacts + race.barriers + race.flight.landings;
         unsigned long physics = begin_stage( );
-        carry_ms = intro_number || menu.open ? 0 : carry_ms + (replay ? 40 : elapsed_ms);
+        carry_ms = intro_number || menu.open ? 0 : carry_ms + (fixed_step ? 40 : elapsed_ms);
         if ( playback && pause_tape )
         {
             carry_ms = !menu.open && advance_tape ? 10 : 0;
@@ -1679,6 +2258,11 @@ int drive_display( int replay, int preset, int audio )
         }
         int steps = carry_ms / 10;
         carry_ms %= 10;
+        if ( sample >= WARM )
+        {
+            aga_steps += steps;
+            aga_late += elapsed_ms >= 500;
+        }
         for ( int step = 0; step < steps; ++step )
         {
             if ( replay )
@@ -1779,16 +2363,94 @@ int drive_display( int replay, int preset, int audio )
         }
         int scene = !front ? 0 : menu.open ? (!video.open && !records_open && !pause_page && page != QUICK_PAGE) :
                     (!intro_number && race.complete && podium < 2 && !playback && !replay ? 2 + podium : 0);
-        static int pointer_visible;
         int pointer = menu.open && !records_open;
         if ( pointer != pointer_visible )
         {
             SDL_ShowCursor( pointer ? SDL_ENABLE : SDL_DISABLE );
             pointer_visible = pointer;
         }
+        aga_crop = (driver_menu ? active_driver == DRIVER_AGA : aga_choice >= 4) && !scene && !menu.open && !intro_number && !race.complete && video_width == 320 && !gpu_active && view_size == 0;
+        int names = !panel_hidden && name_mode && name_mode != 2 && (flags & 1);
+        int status = practice || playback || numcars == 1 || cup.series;
+        int fixed_hud = !show_profile && !names && !counted;
+        small_partial = aga_crop && !aga_zoom && fixed_hud && (panel_hidden || compact_hud) && !status;
+        int repeat = aga_copper && aga_crop && fixed_hud ? (half_rows ? 4 : 2) : 0;
+        int style = 0;
+        if ( repeat )
+        {
+            if ( !panel_hidden )
+            {
+                prepare_map( );
+                style = compact_hud ? SCAN_COMPACT | (track_number<<8) : SCAN_FULL;
+                if ( compact_hud && sprite_option && !status )
+                {
+                    style = SCAN_SPRITES | SCAN_MESSAGE | (track_number<<8);
+                }
+            }
+            if ( race.countdown > 0 && !(style & SCAN_SPRITES) )
+            {
+                style |= SCAN_LIGHTS;
+            }
+            else if ( race.elapsed < 1 || race.service || race.disabled > 0 || race.lives <= 0 )
+            {
+                style |= SCAN_MESSAGE;
+            }
+            if ( status )
+            {
+                style |= SCAN_STATUS;
+            }
+        }
+        if ( scan_active && (scan_active != repeat || scan_style != style) )
+        {
+            stop_scan( );
+            scan_active = 0;
+            if ( sprite_active )
+            {
+                sprite_active = 0;
+                current_palette = -1;
+            }
+        }
+        if ( repeat && !scan_active )
+        {
+            bands_valid = 0;
+            scan_style = style;
+            build_scan_rows( repeat, style );
+            if ( style & SCAN_SPRITES )
+            {
+                sprite_active = sprite_palette( colors ) && start_scan( screen, repeat, scan_row, sprite_pens );
+                if ( sprite_active )
+                {
+                    current_palette = -1;
+                    sprite_reset = 1;
+                    memset( sprite_pixels, 1, sizeof( sprite_pixels ) );
+                    puts( "SpriteHUD=on" );
+                }
+                else
+                {
+                    sprite_option = 0;
+                    scan_style = SCAN_COMPACT | (track_number<<8);
+                    if ( race.countdown > 0 )
+                    {
+                        scan_style |= SCAN_LIGHTS;
+                    }
+                    else if ( race.elapsed < 1 || race.service || race.disabled > 0 || race.lives <= 0 )
+                    {
+                        scan_style |= SCAN_MESSAGE;
+                    }
+                    build_scan_rows( repeat, scan_style );
+                    puts( "SpriteHUD=unavailable fallback=software" );
+                }
+            }
+            scan_active = (sprite_active || start_scan( screen, repeat, scan_row, NULL )) ? repeat : 0;
+            if ( !scan_active )
+            {
+                puts( "Copper=unavailable fallback=zoom2" );
+                aga_copper = 0;
+            }
+        }
         if ( scene != current_palette )
         {
-            SDL_Color *active = scene ? desk_colors[scene-1] : colors;
+            SDL_Color *active = scene ? desk_colors[scene-1] : (sprite_active ? sprite_colors : colors);
             SDL_SetColors( screen, active, 0, 256 );
             if ( output )
             {
@@ -1850,6 +2512,12 @@ int drive_display( int replay, int preset, int audio )
             end_stage( ENGINE, engine_start );
         }
         unsigned long copy = begin_stage( );
+        double_frame = NULL;
+        if ( sample == WARM && aga_choice >= 0 )
+        {
+            band_rows = 0;
+            reset_double_stats( );
+        }
         SDL_Surface *shown = front && (scene || menu.open || !intro_number) ? menu_target( screen ) : screen;
         if ( shown == menu640 && menu_palette != scene )
         {
@@ -1868,6 +2536,64 @@ int drive_display( int replay, int preset, int audio )
         else if ( (gpu_active || output) && !intro_number )
         {
             memset( shown->pixels, 253, shown->pitch * shown->h );
+        }
+        else if ( aga_crop && aga_zoom )
+        {
+            if ( !pairs[1] || pairs[17] != (sprite_active ? sprite_pens[17] : 17) * 257 )
+            {
+                for ( int x = 0; x < 256; ++x )
+                {
+                    pairs[x] = (sprite_active ? sprite_pens[x] : x) * 257;
+                }
+            }
+            if ( double_mode < 0 )
+            {
+                double_mode = (SysBase->AttnFlags & AFF_68040) ? 2 : 0;
+            }
+            if ( sprite_active && race.countdown > 0 )
+            {
+                invalidate_double( );
+            }
+            else if ( scan_active && double_mode && !(shown->flags & SDL_HWSURFACE) )
+            {
+                double_frame = frame;
+            }
+            int stride = half_rows ? 4 : 2;
+            for ( int y = 0; y < 200; y += stride )
+            {
+                int first = scan_active ? scan_row[y] : y;
+                int last = scan_active ? scan_row[y+stride] : y + stride;
+                if ( double_frame && last == first + 1 )
+                {
+                    continue;
+                }
+                Uint8 *base = shown->pixels;
+                Uint8 *dst = base + first * shown->pitch;
+                expand_scene_row( shown, first, frame + (50+y/2) * 320 + 80 );
+                for ( int row = first + 1; row < last; ++row )
+                {
+                    memcpy( base + row * shown->pitch, dst, 320 );
+                }
+            }
+        }
+        else if ( aga_crop )
+        {
+            if ( !small_partial || !aga_was_small )
+            {
+                memset( shown->pixels, dark, shown->h * shown->pitch );
+            }
+            else
+            {
+                pixel_box( shown, 224, 0, 96, 36, dark );
+                pixel_box( shown, 0, 132, 80, 64, dark );
+                pixel_box( shown, 256, 164, 64, 36, dark );
+                pixel_box( shown, 64, 190, 192, 5, dark );
+            }
+            for ( int y = 50; y < 150; ++y )
+            {
+                unsigned char *dst = (unsigned char *)shown->pixels + y * shown->pitch + 80;
+                memcpy( dst, frame + (half_rows ? y & ~1 : y) * 320 + 80, 160 );
+            }
         }
         else if ( shown == menu640 )
         {
@@ -1902,7 +2628,7 @@ int drive_display( int replay, int preset, int audio )
                 memcpy( (unsigned char *)screen->pixels + y * screen->pitch, frame + y * 320, 320 );
             }
         }
-        if ( !scene && !intro_number && view_size < 4 )
+        if ( !aga_crop && !scene && !intro_number && view_size < 4 )
         {
             int dx = (4-view_size) * 20;
             int dy = (200-25*race_scale) / 2;
@@ -1913,6 +2639,15 @@ int drive_display( int replay, int preset, int audio )
         }
         end_stage( COPY, copy );
         unsigned long hud_start = begin_stage( );
+        int original_bright = bright;
+        int original_dark = dark;
+        if ( sprite_active )
+        {
+            draw_sprite_panel( &race );
+            bright = sprite_pens[bright];
+            dark = sprite_pens[dark];
+        }
+        packed_hud = scan_active;
         if ( scene == 1 )
         {
             front_screen( shown, &menu );
@@ -1966,27 +2701,28 @@ int drive_display( int replay, int preset, int audio )
             else
             {
                 hud( shown, &race );
-                if ( !race.complete && !replay && !speed_test && !panel_hidden )
+                if ( !sprite_active && !race.complete && (aga_crop || (!replay && !speed_test)) && !panel_hidden )
                 {
                     circuit_hud( shown, &race, flags & 1 );
                 }
+                int inset = aga_crop || active_driver == DRIVER_AGA;
                 if ( practice && !playback )
                 {
-                    label( shown, 8, 166, " PRACTICE   RECORDS OFF " );
+                    label( shown, inset ? 72 : 8, 166, " PRACTICE   RECORDS OFF " );
                 }
                 else if ( playback )
                 {
                     char status[64];
                     const char *state = cursor >= tape.count ? "END" : pause_tape ? "PAUSED" : "PLAY";
                     snprintf( status, sizeof( status ), " %s %.2f / %.2f   TAB PAUSE   SPACE DRIVE ", state, cursor * 0.01f, tape.count * 0.01f );
-                    label( shown, 20, 181, status );
+                    label( shown, inset ? 72 : 20, 181, status );
                 }
                 else if ( numcars == 1 )
                 {
                     char info[48];
                     unsigned ms = records.best[track_number-1];
                     snprintf( info, sizeof( info ), " TIME TRIAL   RECORD %u.%03u %s ", ms / 1000, ms % 1000, trial_invalid ? "INVALID" : "" );
-                    label( shown, 8, 166, info );
+                    label( shown, inset ? 72 : 8, 166, info );
                 }
                 else if ( cup.series )
                 {
@@ -2000,10 +2736,14 @@ int drive_display( int replay, int preset, int audio )
         unsigned long overlay = begin_stage( );
         if ( !scene && !menu.open )
         {
-            draw_profile( shown );
+            draw_profile( shown, aga_crop || active_driver == DRIVER_AGA );
         }
+        packed_hud = 0;
+        bright = original_bright;
+        dark = original_dark;
         SDL_UnlockSurface( shown );
         end_stage( OVERLAY, overlay );
+        unsigned long aga0 = profile_time( );
         unsigned long present = begin_stage( );
         if ( gpu_active )
         {
@@ -2015,6 +2755,10 @@ int drive_display( int replay, int preset, int audio )
             break;
         }
         end_stage( PRESENT, present );
+        if ( sample >= WARM )
+        {
+            aga_present += profile_time( ) - aga0;
+        }
         finish_frame( (int)( position ), race.lap, !!(screen->flags&SDL_FULLSCREEN) );
         if ( test )
         {
@@ -2255,6 +2999,47 @@ int drive_display( int replay, int preset, int audio )
             if ( sample == WARM )
             {
                 wall_start = SDL_GetTicks( );
+            }
+            if ( aga_choice >= 0 && sample == WARM + samples && !failed )
+            {
+                print_double_stats( );
+                printf( "Native rows=%lu\n", band_rows );
+                printf( "test=%s cars=%d n=%d ms=%lu flip=%lu hz=%lu audio=%lu times=",
+                        aga_names[aga_choice], numcars, samples, (unsigned long)durations[samples-1], aga_present, frequency, callbacks );
+                for ( int i = 0; i < samples; ++i )
+                {
+                    printf( "%lu,", (unsigned long)( durations[i] - (i ? durations[i-1] : 0) ) );
+                }
+                printf( " steps=%d late=%d distance=%ld\n", aga_steps, aga_late, (long)race.distance );
+                fflush( stdout );
+                if ( aga_photo )
+                {
+                    char path[40];
+                    snprintf( path, sizeof( path ), "%s.bmp", aga_names[aga_choice] );
+                    if ( scan_active )
+                    {
+                        if ( double_frame )
+                        {
+                            restore_scene_rows( shown );
+                        }
+                        expand_scan_capture( shown );
+                        if ( sprite_active )
+                        {
+                            composite_capture( shown );
+                        }
+                    }
+                    SDL_SaveBMP( shown, path );
+                    if ( scan_proof )
+                    {
+                        SDL_Delay( 3500 );
+                    }
+                }
+                if ( aga_series && aga_choice < aga_last )
+                {
+                    ++aga_choice;
+                    sample = 0;
+                    continue;
+                }
             }
             running = running && !failed && sample < WARM + samples;
         }

@@ -282,7 +282,7 @@ static void label( SDL_Surface *screen, int x, int y, const char *text )
         int bits = at ? glyphs[at-keys] : 0;
         for ( int row = 0; row < 5; ++row )
         {
-            unsigned char *dst = (unsigned char *)screen->pixels + (y+row)*screen->pitch + x;
+            unsigned char *dst = ui_line( screen, y + row ) + x;
             for ( int col = 0; col < 4; ++col )
             {
                 dst[col] = col < 3 && (bits&(1<<(14-row*3-col))) ? bright : dark;
@@ -293,7 +293,7 @@ static void label( SDL_Surface *screen, int x, int y, const char *text )
 }
 
 // Draw frame-rate and optional timing columns in the locked 320 by 200 buffer.
-static void draw_profile( SDL_Surface *screen )
+static void draw_profile( SDL_Surface *screen, int aga )
 {
     char buf[64];
     snprintf( buf, sizeof( buf ), " T%02d %3d FPS %s ", track_number, displayed_fps, recording ? "REC" : "   " );
@@ -357,6 +357,7 @@ static void draw_profile( SDL_Surface *screen )
     }
     if ( *notice && SDL_GetTicks( ) - notice_start < 2000 )
     {
-        label( screen, 4, 190, notice );
+        int x = aga ? 72 : 4;
+        label( screen, x, 190, notice );
     }
 }
