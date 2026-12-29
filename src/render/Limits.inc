@@ -10,7 +10,8 @@ int terrain_rows, terrain_width, terrain_active;
 static int explicit_mip, base_width = 128;
 static int requested_width[MIP_GROUPS];
 static const int native_width[MIP_GROUPS] = { 128, 128, 128, 64 };
-static const int ranges[] = { 0, 24, 16, 12 };
+static const int ranges[] = { 0, 24, 16, 12, 8, 6, 4 };
+enum { BACKGROUND_RANGES = sizeof( ranges ) / sizeof( ranges[0] ) };
 static const int distances[] = { 0, 32, 24, 16, 12 };
 static const int thresholds[] = { 32, 24, 16, 12, 10, 8, 6 };
 enum { THRESHOLDS = sizeof( thresholds ) / sizeof( thresholds[0] ) };
@@ -145,7 +146,7 @@ const char *cycle_limit( int index )
     {
         int *value = index == 1 ? &limits.road : &limits.scenery;
         const char *name = index == 1 ? "ROAD" : "SCENERY";
-        *value = next_limit( *value, ranges, 4 );
+        *value = next_limit( *value, ranges, index == 3 ? BACKGROUND_RANGES : 4 );
         if ( !*value )
         {
             snprintf( label, sizeof( label ), "%s AUTO", name );
@@ -298,7 +299,7 @@ static int parse_limit( const char *arg )
         }
         int car = i == 1 || i == 4;
         const int *choices = i == 4 ? thresholds : (car ? distances : ranges);
-        int count = i == 4 ? THRESHOLDS : (car ? 5 : 4);
+        int count = i == 4 ? THRESHOLDS : i == 2 ? BACKGROUND_RANGES : (car ? 5 : 4);
         for ( int j = 0; j < count; ++j )
         {
             if ( choices[j] == n )

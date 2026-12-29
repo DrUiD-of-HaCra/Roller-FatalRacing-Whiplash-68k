@@ -35,6 +35,15 @@ static void apply_aga_layout( struct RaceMenu *m, int mode )
     aga_zoom = mode == FULL_2X2 || mode == FULL_2X4;
     aga_copper = aga_zoom;
     half_rows = mode == SMALL_1X2 || mode == FULL_2X4;
+    // Sprint requires skipped rows. Do not label a full-height picture as Double.
+    if ( mode == FULL_1X1 )
+    {
+        short_view = 0;
+    }
+    else if ( !half_rows && short_view == 2 )
+    {
+        short_view = 1;
+    }
     m->quality = half_rows * 2 + short_view;
     aga_was_small = 0;
     int vertical = mode == FULL_2X4 ? 4 : (half_rows || aga_zoom ? 2 : 1);
@@ -57,6 +66,10 @@ struct VideoPanel
 static const int widths[] = { 320, 640, 800 };
 static const int heights[] = { 200, 400, 600 };
 static const int view_range[] = { 12, 16, 24, 0, 32 };
+// Keep indices 0 to 3 compatible with saved profiles and order the slider by distance.
+static const int scenery_range[] = { 12, 16, 24, 0, 4, 6, 8 };
+static const int scenery_order[] = { 4, 5, 6, 0, 1, 2, 3 };
+enum { SCENERY_COUNT = sizeof( scenery_range ) / sizeof( scenery_range[0] ) };
 static const int car_range[] = { 12, 16, 24, 32, 0 };
 static const int lod_range[] = { 6, 8, 10, 12, 16, 24, 32 };
 static const struct VideoRow
@@ -83,7 +96,7 @@ static const struct VideoRow
     { "MASTER SCENERY", 1 },
     { "LOOK AHEAD", 4, { "12", "16", "24", "UNRESTRICTED", "32" } },
     { "CAR DISTANCE", 4, { "12K", "16K", "24K", "32K", "AUTO" } },
-    { "SCENERY SECTIONS", 3, { "12", "16", "24", "AUTO" } },
+    { "SCENERY SECTIONS", SCENERY_COUNT - 1, { "4", "6", "8", "12", "16", "24", "AUTO" } },
     { "DISTANT CARS", 4, { "FULL", "SIMPLE", "SPRITE", "CHAIN", "MESH25" } },
     { "LOD DISTANCE", 6, { "6K", "8K", "10K", "12K", "16K", "24K", "32K" } },
     { "MIP DEPTH", 7, { "OFF", "1", "2", "3", "4", "5", "6", "7" } },
@@ -161,7 +174,7 @@ static struct VideoSettings video_snapshot( SDL_Surface *screen, int quality, in
     }
     v[RANGE_ROW] = video_index( limits.road, view_range, 5 );
     v[DISTANCE_ROW] = video_index( limits.cars, car_range, 5 );
-    v[SCENERY_ROW] = video_index( limits.scenery, view_range, 4 );
+    v[SCENERY_ROW] = video_index( limits.scenery, scenery_range, SCENERY_COUNT );
     v[MODEL_ROW] = limits.model;
     v[FAR_ROW] = video_index( limits.threshold, lod_range, 7 );
     v[MIP_ROW] = mip_limit;
@@ -253,7 +266,7 @@ static int apply_video( const int *v )
     measuring = show_profile || recording;
     limits.road = view_range[v[RANGE_ROW]];
     limits.cars = car_range[v[DISTANCE_ROW]];
-    limits.scenery = view_range[v[SCENERY_ROW]];
+    limits.scenery = scenery_range[v[SCENERY_ROW]];
     limits.model = v[MODEL_ROW];
     limits.threshold = lod_range[v[FAR_ROW]];
     if ( mips_ready( ) )
@@ -313,6 +326,10 @@ static int video_value( const struct VideoPanel *panel, int id )
     {
         return panel->driver;
     }
+    if ( id == SCENERY_ROW )
+    {
+        return video_index( panel->draft.value[id], scenery_order, SCENERY_COUNT );
+    }
     return id == AGA_SCALE_ROW ? panel->scale : panel->draft.value[id];
 }
 
@@ -360,6 +377,10 @@ static void video_edit( struct VideoPanel *panel, int value )
     int last = video_rows[row].last;
     panel->edited = 1;
     v[row] = value < 0 ? 0 : value > last ? last : value;
+    if ( row == SCENERY_ROW )
+    {
+        v[row] = scenery_order[v[row]];
+    }
     if ( row < MIP_ROW || row > CAR_ROW )
     {
         return;

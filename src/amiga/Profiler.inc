@@ -293,13 +293,13 @@ static void label( SDL_Surface *screen, int x, int y, const char *text )
 }
 
 // Draw frame-rate and optional timing columns in the locked 320 by 200 buffer.
-static void draw_profile( SDL_Surface *screen, int aga )
+static void draw_profile( SDL_Surface *screen, int aga, const char *driver )
 {
     char buf[64];
-    snprintf( buf, sizeof( buf ), " T%02d %3d FPS %s ", track_number, displayed_fps, recording ? "REC" : "   " );
+    snprintf( buf, sizeof( buf ), " T%02d %3s %3d FPS %s ", track_number, driver, displayed_fps, recording ? "REC" : "   " );
     if ( show_fps )
     {
-        label( screen, 245, 3, buf );
+        label( screen, 229, 3, buf );
     }
     else if ( recording )
     {

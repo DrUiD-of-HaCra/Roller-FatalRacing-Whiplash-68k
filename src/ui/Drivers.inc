@@ -8,6 +8,18 @@ struct DriverProfile
 static const char *profile_files[] = { NULL, "VideoAGA.cfg", "VideoRTG.cfg", "VideoGL.cfg" };
 static struct VideoSettings initial_video;
 
+// Separate the 060 display settings from those saved by a 030 or 040.
+static int native_cpu( int driver )
+{
+    return driver == DRIVER_AGA && (SysBase->AttnFlags & AFF_68060);
+}
+
+// Keep driver switches and settings changes on the same profile.
+static const char *profile_path( int driver )
+{
+    return native_cpu( driver ) ? "VideoAGA060.cfg" : profile_files[driver];
+}
+
 // Capture the active profile before SDL releases its surface.
 static struct DriverProfile capture_driver( SDL_Surface *screen, int options )
 {
@@ -24,16 +36,22 @@ static struct DriverProfile capture_driver( SDL_Surface *screen, int options )
 // AUTO remembers a preference but shares the settings of the actual device.
 static int save_driver( const struct DriverProfile *p, int driver, int preference )
 {
-    return put_record( profile_files[driver], p, sizeof( *p ) ) &&
+    return put_record( profile_path( driver ), p, sizeof( *p ) ) &&
            put_record( "VideoDriver.cfg", &preference, sizeof( preference ) );
 }
 
-// Load a checked hardware profile or start from an appropriate first-run preset.
+// Validate both the standard video options and the chipset-specific fields.
+static int read_driver( const char *path, struct DriverProfile *p )
+{
+    return get_record( path, p, sizeof( *p ) ) && valid_video( &p->video ) &&
+           (unsigned)p->half <= 1 && (unsigned)p->distance <= 2 && (unsigned)p->zoom <= 1 &&
+           (unsigned)p->copper <= (unsigned)p->zoom && (unsigned)p->lod <= 32;
+}
+
+// Load the selected profile, preserving custom details on the first 060 run.
 static void load_driver( int driver, struct DriverProfile *p )
 {
-    if ( get_record( profile_files[driver], p, sizeof( *p ) ) && valid_video( &p->video ) &&
-         (unsigned)p->half <= 1 && (unsigned)p->distance <= 2 && (unsigned)p->zoom <= 1 &&
-         (unsigned)p->copper <= (unsigned)p->zoom && (unsigned)p->lod <= 32 )
+    if ( read_driver( profile_path( driver ), p ) )
     {
         return;
     }
@@ -53,14 +71,33 @@ static void load_driver( int driver, struct DriverProfile *p )
         p->lod = 1;
         v[VIEW_ROW] = 0;
         v[QUALITY_ROW] = 4;
-        v[RANGE_ROW] = v[DISTANCE_ROW] = v[SCENERY_ROW] = v[FAR_ROW] = 0;
-        v[NAMES_ROW] = v[CLOUD_ROW] = v[SHADOW_ROW] = 0;
+        v[RANGE_ROW] = v[DISTANCE_ROW] = v[FAR_ROW] = 0;
+        v[SCENERY_ROW] = video_index( 4, scenery_range, SCENERY_COUNT );
+        v[NAMES_ROW] = v[CLOUD_ROW] = v[CORRECT_ROW] = 0;
         v[PANEL_ROW] = 1;
-        v[HORIZON_ROW] = v[BUILDINGS_ROW] = v[GLASS_ROW] = v[CORRECT_ROW] = 0;
-        v[WALL_TEX_ROW] = v[LAND_TEX_ROW] = v[BUILD_TEX_ROW] = 0;
+        v[HORIZON_ROW] = v[GLASS_ROW] = v[SHADOW_ROW] = 1;
+        v[WALL_TEX_ROW] = v[LAND_TEX_ROW] = v[BUILD_TEX_ROW] = 1;
         v[LEFT_ROW] = v[RIGHT_ROW] = v[ROAD_ROW] = v[CARS_ROW] = v[BODY_ROW] = 1;
-        v[OBJECT_ROW] = 0;
+        // The 030 can enable nearby buildings with just the Master Scenery switch.
+        v[BUILDINGS_ROW] = 1;
+        v[OBJECT_ROW] = !!(SysBase->AttnFlags & AFF_68040);
         v[MODEL_ROW] = 2;
+        if ( native_cpu( driver ) )
+        {
+            struct DriverProfile legacy;
+            if ( read_driver( profile_files[driver], &legacy ) )
+            {
+                *p = legacy;
+            }
+            v[SIZE_ROW] = 0;
+            v[FULLSCREEN_ROW] = 1;
+            v[VIEW_ROW] = 4;
+            v[QUALITY_ROW] = 0;
+            p->zoom = 0;
+            p->copper = 0;
+            p->half = 0;
+            p->distance = 0;
+        }
     }
 }
 
@@ -94,6 +131,7 @@ static SDL_Surface *open_driver( int driver, const struct DriverProfile *p, SDL_
     video_width = widths[v[SIZE_ROW]];
     video_height = heights[v[SIZE_ROW]];
     int full = driver == DRIVER_AGA || v[FULLSCREEN_ROW];
+    aga_pages = native_cpu( driver ) && video_width == 320 && v[VIEW_ROW] == 4 && !p->zoom;
     SDL_Surface *s = video_mode( full, colors );
     char actual[32];
     if ( !s || !SDL_VideoDriverName( actual, sizeof( actual ) ) || strcmp( actual, backend ) ||
@@ -141,10 +179,19 @@ static SDL_Surface *select_driver( int choice, int *driver, struct DriverProfile
 }
 
 // Trace the effective profile independently of the AUTO preference.
-static void report_driver( const char *action )
+static void report_driver( const char *action, int flags )
 {
     printf( "%s choice=%s active=%s size=%dx%d scale=%d half=%d range=%d lod=%d fps=%d\n",
             action, driver_names[selected_driver], driver_names[active_driver], video_width,
             video_height, aga_zoom, half_rows, limits.road, limits.threshold, show_fps );
+    if ( active_driver == DRIVER_AGA )
+    {
+        printf( "AGA profile=%s view=%d%% preset=%d repeat=%dx%d flags=%lx\n",
+                profile_path( active_driver ), (4+view_size) * 100 / 8, half_rows * 2 + short_view,
+                aga_zoom ? 2 : 1, (aga_zoom ? 2 : 1) * (1+half_rows), (unsigned long)SysBase->AttnFlags );
+        printf( "AGA scenery=%d sections=%d buildings=%d walls=%d shadows=%d horizon=%d glass=%d\n",
+                !!(flags & 4), limits.scenery, !limits.hide_buildings, !limits.flat_walls,
+                !limits.hide_shadows, !limits.hide_horizon, !limits.hide_glass );
+    }
     fflush( stdout );
 }

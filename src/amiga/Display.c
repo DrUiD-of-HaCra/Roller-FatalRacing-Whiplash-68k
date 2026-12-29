@@ -40,6 +40,7 @@ static void native_text( SDL_Surface *screen, int x, int y, const char *text, in
 static void video_box( SDL_Surface *screen, int x, int y, int w, int h, int color );
 
 static unsigned char scan_row[201];
+static int aga_pages;
 static int packed_hud, sprite_active, sprite_reset, sprite_option = 1;
 static Uint8 sprite_pixels[320*200], sprite_pens[256];
 static SDL_Color sprite_colors[256];
@@ -174,10 +175,18 @@ static void video_box( SDL_Surface *screen, int x, int y, int w, int h, int colo
 static SDL_Surface *indexed_mode( int full, SDL_Color *colors )
 {
     Uint32 flags = SDL_SWSURFACE | (full ? SDL_FULLSCREEN : 0);
+    if ( aga_pages )
+    {
+        flags |= SDL_DOUBLEBUF;
+    }
     SDL_Surface *s = SDL_SetVideoMode( 320, 200, 8, flags );
     if ( !s || s->w != 320 || s->h != 200 || s->format->BitsPerPixel != 8 )
     {
         return NULL;
+    }
+    if ( aga_pages )
+    {
+        printf( "AGA pages=%d\n", (s->flags & SDL_DOUBLEBUF) ? 2 : 1 );
     }
     SDL_SetColors( s, colors, 0, 256 );
     SDL_ShowCursor( SDL_DISABLE );
@@ -204,7 +213,7 @@ int video_width = 320, video_height = 200;
 static SDL_Surface *output;
 static unsigned char *race_image;
 static int requested_gl = -1;
-static int explicit_size, explicit_renderer, quark_active;
+static int explicit_size, explicit_renderer, force_aga, quark_active;
 int aga_crop;
 static int aga_series, aga_choice = -1, aga_photo, aga_frames = 24, aga_steps, aga_late, aga_last = 9;
 static int aga_live = 1;
@@ -276,6 +285,10 @@ void choose_renderer( int *argc, const char **argv )
         else if ( !strcmp( arg, "minimal" ) )
         {
             aga_minimal = 1;
+        }
+        else if ( !strcmp( arg, "aga" ) )
+        {
+            force_aga = 1;
         }
         else if ( !strcmp( arg, "agaseries" ) )
         {
@@ -536,6 +549,16 @@ static int present_indexed( SDL_Surface *screen, int intro )
 {
     if ( !output )
     {
+        if ( aga_pages && (screen->flags & SDL_DOUBLEBUF) )
+        {
+            // The AGA driver converts to the hidden bitmap and swaps only complete frames.
+            if ( SDL_Flip( screen ) < 0 )
+            {
+                // An obscured screen cannot be swapped until it becomes visible.
+                SDL_Delay( 10 );
+            }
+            return 1;
+        }
         if ( scan_active )
         {
             if ( double_frame && present_double( double_frame, scan_row, scan_active, double_mode == 2 ) )
@@ -1035,7 +1058,11 @@ int drive_display( int replay, int preset, int audio )
     if ( use_profile )
     {
         int choice = DRIVER_AUTO;
-        if ( !get_record( "VideoDriver.cfg", &choice, sizeof( choice ) ) || (unsigned)choice >= DRIVER_COUNT )
+        if ( force_aga )
+        {
+            choice = DRIVER_AGA;
+        }
+        else if ( !get_record( "VideoDriver.cfg", &choice, sizeof( choice ) ) || (unsigned)choice >= DRIVER_COUNT )
         {
             choice = DRIVER_AUTO;
         }
@@ -1190,7 +1217,7 @@ int drive_display( int replay, int preset, int audio )
         }
         if ( !sample && driver_menu )
         {
-            report_driver( "Startup" );
+            report_driver( "Startup", flags );
         }
         int home = menu.open && intro_number && !video.open && !records_open && !pause_page && page == HOME_PAGE;
         if ( !home )
@@ -2071,7 +2098,7 @@ int drive_display( int replay, int preset, int audio )
             if ( screen )
             {
                 int saved = old_driver == destination ||
-                            put_record( profile_files[old_driver], &prior, sizeof( prior ) );
+                            put_record( profile_path( old_driver ), &prior, sizeof( prior ) );
                 selected_driver = video.driver;
                 int bits = restore_driver( &next, destination );
                 mask = bits & 3;
@@ -2081,7 +2108,7 @@ int drive_display( int replay, int preset, int audio )
                 saved &= save_driver( &next, active_driver, selected_driver );
                 video.open = 0;
                 message( saved ? "VIDEO DRIVER SAVED" : "VIDEO WRITE FAILED" );
-                report_driver( "Switched" );
+                report_driver( "Switched", flags );
             }
             else
             {
@@ -2095,7 +2122,7 @@ int drive_display( int replay, int preset, int audio )
                 restore_driver( &prior, old_driver );
                 video.driver = selected_driver;
                 driver_notice = " DRIVER UNAVAILABLE   PREVIOUS DISPLAY RESTORED ";
-                report_driver( "Restored" );
+                report_driver( "Restored", flags );
             }
             commit_video = 0;
             change_mode = 0;
@@ -2105,6 +2132,16 @@ int drive_display( int replay, int preset, int audio )
             reset_window( );
             previous = SDL_GetTicks( );
             begin_frame( );
+        }
+        // Copper line repetition requires a single bitmap. Reopen on crossing this boundary.
+        int next_pages = aga_pages;
+        if ( commit_video && native_cpu( active_driver ) )
+        {
+            int scale_changed = video.aga && video.open == 1 && video.scale != aga_layout( );
+            int native_view = scale_changed ? video.scale == FULL_1X1 :
+                              video.draft.value[VIEW_ROW] == 4 && !aga_zoom;
+            next_pages = native_view && video.draft.value[SIZE_ROW] == 0;
+            change_mode |= next_pages != aga_pages;
         }
         if ( target != track_number || change_mode )
         {
@@ -2138,6 +2175,8 @@ int drive_display( int replay, int preset, int audio )
                     video_height = heights[size];
                     full = video.draft.value[FULLSCREEN_ROW];
                 }
+                int previous_pages = aga_pages;
+                aga_pages = next_pages;
                 screen = video_mode( full, colors );
                 if ( !screen || !!(screen->flags&SDL_FULLSCREEN) != full )
                 {
@@ -2148,6 +2187,7 @@ int drive_display( int replay, int preset, int audio )
                     video_width = old_width;
                     video_height = old_height;
                     requested_gl = old_gl;
+                    aga_pages = previous_pages;
                     screen = video_mode( old_full, colors );
                     failed |= test || video_test;
                 }
@@ -2199,7 +2239,7 @@ int drive_display( int replay, int preset, int audio )
             {
                 struct DriverProfile profile = capture_driver( screen, bits );
                 saved = save_driver( &profile, active_driver, selected_driver );
-                report_driver( saved ? "Saved" : "WriteFailed" );
+                report_driver( saved ? "Saved" : "WriteFailed", flags );
             }
             else
             {
@@ -2448,7 +2488,9 @@ int drive_display( int replay, int preset, int audio )
                 aga_copper = 0;
             }
         }
-        if ( scene != current_palette )
+        // Keep the displayed frame's palette until the next AGA frame is ready.
+        int late_palette = aga_pages && (screen->flags & SDL_DOUBLEBUF);
+        if ( !late_palette && scene != current_palette )
         {
             SDL_Color *active = scene ? desk_colors[scene-1] : (sprite_active ? sprite_colors : colors);
             SDL_SetColors( screen, active, 0, 256 );
@@ -2736,13 +2778,18 @@ int drive_display( int replay, int preset, int audio )
         unsigned long overlay = begin_stage( );
         if ( !scene && !menu.open )
         {
-            draw_profile( shown, aga_crop || active_driver == DRIVER_AGA );
+            draw_profile( shown, aga_crop || active_driver == DRIVER_AGA, gpu_active ? "GL" : driver_names[active_driver] );
         }
         packed_hud = 0;
         bright = original_bright;
         dark = original_dark;
         SDL_UnlockSurface( shown );
         end_stage( OVERLAY, overlay );
+        if ( late_palette && scene != current_palette )
+        {
+            SDL_SetColors( screen, scene ? desk_colors[scene-1] : colors, 0, 256 );
+            current_palette = scene;
+        }
         unsigned long aga0 = profile_time( );
         unsigned long present = begin_stage( );
         if ( gpu_active )

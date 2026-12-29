@@ -1,16 +1,20 @@
-# ROLLER for Amiga · Demo RC14
+# ROLLER for Amiga · Demo RC15
 
 Race on **track 5** with **2, 5, 8 or 16 cars**. The same Amiga executable runs the software renderer and experimental OpenGL. This is an independent AmigaOS 3.x port of [ROLLER](https://github.com/FatalDecomp/ROLLER) for *Fatal Racing*, released in North America as *Whiplash*. Amiga port by DrUiD / HaCra.
 
-[Download Demo RC14](https://github.com/DrUiD-of-HaCra/Roller-FatalRacing-Whiplash-68k/releases/tag/demo-rc14) · [Installation](#installation) · [Controls](#controls) · [Tests](#tests-and-limitations) · [Build](#build-on-a-pc)
+[Download Demo RC15](https://github.com/DrUiD-of-HaCra/Roller-FatalRacing-Whiplash-68k/releases/tag/demo-rc15) · [Installation](#installation) · [Controls](#controls) · [Tests](#tests-and-limitations) · [Build](#build-on-a-pc)
 
 [ROLLER on itch.io](https://druids-cave.itch.io/roller-for-amiga-68k) · [RC13 devlog and replay guide](https://druids-cave.itch.io/roller-for-amiga-68k/devlog/1901645/roller-for-amiga-rc13-take-over-a-replay-and-try-that-corner-again) · [Compare RC2, RC6 and RC13](https://druid-of-hacra.github.io/devlog/roller-amiga-rc2-to-rc13/)
 
-## RC14 on AGA and RTG
+## RC15 on AGA and RTG
 
-One executable supports AGA, CyberGraphX and MiniGL. Start **ROLLER Auto** to restore the saved driver. On a fresh installation AUTO tries RTG first, then AGA. Choose **ROLLER AGA** for a five-car race with FULL 2X4 and software rendering. The **sprites** argument in this launcher controls distant opponents. Hardware sprites for the instruments are independent.
+One executable supports AGA, CyberGraphX and MiniGL. Start **ROLLER Auto** to restore the saved driver. On a fresh installation AUTO tries RTG first, then AGA. Choose **ROLLER AGA** for a five-car race on the chipset. The `aga` argument selects AGA directly and loads the same AGA profile as the in-game driver picker.
 
-During a race press **Esc**, then **S**. In Display choose **Video Driver**, use the arrow keys and press Enter. Press Esc to resume. On AGA the first row is **AGA Scale**. Apply other changes before switching drivers. If opening a driver fails, the game tries to restore the previous screen.
+The 68060 starts at 320x200 with FULL 1X1 and the FULL view preset. It stores settings in VideoAGA060.cfg. On first use it keeps any custom detail settings from VideoAGA.cfg and sets the viewport to 100%. The 030 and 040 still use VideoAGA.cfg and default to FULL 2X4. A 060 at full size requests two display pages from SDL. Switching to Copper scaling returns to a single page.
+
+Fresh profiles use textured cars and walls, a horizon, glass and shadows. On 040 and later it also draws nearby scenery for four sections. On 030 you can enable the same buildings with **Master Scenery**. Press **Esc**, **S**, then **Tab** for the Renderer page. Scenery Sections offers 4, 6, 8, 12, 16, 24 and Auto. Road and car distances remain independent. Existing settings take priority over the first-run values. Hardware sprites for the instruments are independent of distant car sprites.
+
+During a race press **Esc**, then **S**. In Display choose **Video Driver**, use the arrow keys and press Enter. Press Esc to resume. On AGA the first row is **AGA Scale**. Apply other changes before switching drivers. If opening a driver fails, the game tries to restore the previous screen. Check the active driver beside the FPS counter after resuming. In WinUAE, enable an RTG board and install its monitor driver to switch from AGA to RTG.
 
 | AGA Scale | Race samples | On screen |
 | --- | --- | --- |
@@ -69,7 +73,7 @@ Collision, jump and AI behaviour still need comparison with DOS. The menu is ada
 Use AmigaOS 3.1 or later, an FPU, AGA or RTG, and AHI unit 0. The program was built for 68060/FPU. WinUAE tests also cover 68030/68882 and 68040. OpenGL requires MiniGL 29.1 or later and a compatible 3D driver. The Software launcher also works without MiniGL.
 
 1. Extract the **ROLLER-Demo.zip** or **ROLLER-Demo.lha** release asset on a PC. GitHub's automatic source download requires a separate build.
-2. Open a terminal inside ROLLER-Demo. Use Python 3.10 or later and the original US Whiplash demo. Choose a new output directory. RC14 imports the menu artwork and additional sound effects.
+2. Open a terminal inside ROLLER-Demo. Use Python 3.10 or later and the original US Whiplash demo. Choose a new output directory. The installer imports the menu artwork and additional sound effects.
 
 ~~~text
 python build/demo/install.py --source whipdemo.zip --out FatalDemo
@@ -88,7 +92,7 @@ python build/demo/install.py --download --out FatalDemo
 | Workbench icon | When to use it |
 | --- | --- |
 | ROLLER Auto | Restore the saved choice or use RTG then AGA. |
-| ROLLER AGA | Start a five-car race on AGA with FULL 2X4. |
+| ROLLER AGA | Start a five-car race with your AGA profile. A fresh 060 uses FULL 1X1. |
 | ROLLER Software | Force RTG software rendering. |
 | ROLLER OpenGL | Require MiniGL. A setup error ends the program and prints a diagnostic. |
 
@@ -131,7 +135,7 @@ Track5Cars full software mip=7 mipbg=32 mipwalls=64 miproad=128 mipcars=64 lod=s
 
 ## Tests and limitations
 
-RC14 was tested in WinUAE with the software renderer and QuarkTex NG. The tests cover the menu, mode changes, a short solo replay and record storage. In WinUAE, turn off compiled FPU if replays drift. CPU JIT can stay enabled.
+RC15 driver switching was tested in WinUAE on 030, 040 and 060 profiles. Earlier RC14 tests used the software renderer and QuarkTex NG. The tests cover the menu, mode changes, a short solo replay and record storage. In WinUAE, turn off compiled FPU if replays drift. CPU JIT can stay enabled.
 
 Earlier RC2 tests covered the track 5 grid with 16 cars at all three resolutions in Software, QuarkTex and separate Wazp3D sessions. Auto fell back to the CPU when MiniGL was missing. The launch icons were read with icon.library. These checks cover loading and short runs. Real 68060 and graphics card testing is still needed.
 

@@ -2,26 +2,27 @@ Short:        Fatal Racing demo for AGA, RTG and GL
 Uploader:     druid19@gmail.com
 Author:       ROLLER contributors and Daniel 'DrUiD' Betke
 Type:         game/race
-Version:      RC14
+Version:      RC15
 Architecture: m68k-amigaos
 Requires:     AmigaOS 3.1+, 030+/FPU, AGA or RTG, AHI, US demo data
 
 ROLLER for Amiga - Fatal Racing / Whiplash Demo
 ----------------------------------------------
 
-Race on track 5 with 2, 5, 8 or 16 cars. RC14 adds native AGA support
-to the same executable that drives RTG and experimental MiniGL.
+Race on track 5 with 2, 5, 8 or 16 cars. One executable supports AGA,
+RTG and experimental MiniGL. SDL12RTG.library 1.15 and SDK included.
 
-New in RC14
+New in RC15
 -----------
 
-- Change video driver during a race with Esc, then S, then Display.
-- AUTO tries RTG first, then AGA. Each driver has its own settings.
-- Five AGA scales. Try FULL 2X4 for a 160x50 race on a 320x200 screen.
-- The compact panel and live map can use AGA hardware sprites.
-- Combined scaling and chunky-to-planar conversion on 040 and 060.
-- ROLLER AGA starts a five-car race. ROLLER Auto opens the front end.
-- SDL 1.2.15-RTG r14 with SDL12RTG.library 1.15, SDK and source.
+- ROLLER AGA starts a five-car race using your AGA display settings.
+- AGA on 68060 starts at 320x200 FULL 1X1 with its own VideoAGA060.cfg.
+  AGA on 030 and 040 still uses VideoAGA.cfg and defaults to FULL 2X4.
+- At full size the 060 requests two AGA display pages from SDL.
+- Fresh AGA profiles enable textured cars and walls, glass and shadows.
+  On 040 and 060 they include four sections of nearby scenery.
+- Check the active driver next to FPS. Switch with Esc, S, Video Driver,
+  then Enter and Esc. RTG requires a board and its monitor driver.
 
 Installation
 ------------
