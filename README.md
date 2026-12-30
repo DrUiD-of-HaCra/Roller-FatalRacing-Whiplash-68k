@@ -1,12 +1,28 @@
-# ROLLER for Amiga · Demo RC15
+# ROLLER for Amiga · Demo RC16
 
 Race on **track 5** with **2, 5, 8 or 16 cars**. The same Amiga executable runs the software renderer and experimental OpenGL. This is an independent AmigaOS 3.x port of [ROLLER](https://github.com/FatalDecomp/ROLLER) for *Fatal Racing*, released in North America as *Whiplash*. Amiga port by DrUiD / HaCra.
 
-[Download Demo RC15](https://github.com/DrUiD-of-HaCra/Roller-FatalRacing-Whiplash-68k/releases/tag/demo-rc15) · [Installation](#installation) · [Controls](#controls) · [Tests](#tests-and-limitations) · [Build](#build-on-a-pc)
+[Download Demo RC16](https://github.com/DrUiD-of-HaCra/Roller-FatalRacing-Whiplash-68k/releases/tag/demo-rc16) · [Installation](#installation) · [Controls](#controls) · [Tests](#tests-and-limitations) · [Build](#build-on-a-pc)
 
 [ROLLER on itch.io](https://druids-cave.itch.io/roller-for-amiga-68k) · [RC13 devlog and replay guide](https://druids-cave.itch.io/roller-for-amiga-68k/devlog/1901645/roller-for-amiga-rc13-take-over-a-replay-and-try-that-corner-again) · [Compare RC2, RC6 and RC13](https://druid-of-hacra.github.io/devlog/roller-amiga-rc2-to-rc13/)
 
-## RC15 on AGA and RTG
+## What changed in RC16
+
+The software renderer skips hidden pixels at the start of texture spans, processes pairs of opaque pixels together and reduces the work needed to set up polygon edges. Native RTG races clear only the depth buffer used for the scene.
+
+At 640 × 400 and 800 × 600 the software compositor checks 16 HUD pixels at a time. When the entire group is transparent it copies the underlying scene directly. At 800 × 600 it maps four source pixels to five output pixels without dividing at each pixel. This last change is specific to high-resolution software output. AGA still uses the 320 × 200 canvas.
+
+To try the high-resolution paths, use **ROLLER Software** on an RTG system. Choose a supported resolution in **Esc → S → Display**. For a fresh installation you can also run the following from the installed game directory in AmigaShell.
+
+```text
+Stack 2097152
+Set SDL_VIDEODRIVER CGX
+Track5Cars 5 full software 640
+```
+
+Replace 640 with 800 to try 800 × 600. Use the included importer to generate the menu artwork. This release keeps SDL12RTG.library 1.15.
+
+## AGA and RTG settings
 
 One executable supports AGA, CyberGraphX and MiniGL. Start **ROLLER Auto** to restore the saved driver. On a fresh installation AUTO tries RTG first, then AGA. Choose **ROLLER AGA** for a five-car race on the chipset. The `aga` argument selects AGA directly and loads the same AGA profile as the in-game driver picker.
 

@@ -315,8 +315,18 @@ static void draw( int mask )
     struct Strip strip;
     strip.next = -1;
     strip.row = 0;
+#ifdef MAKE_VISIBILITY
+    memset( owners, -1, sizeof( owners ) );
+#endif
+    scrptr = pixels;
+    scrptr1 = pixels + winw;
+    if ( large_image && !playing_intro )
+    {
+        begin_large_raster( );
+    }
 #ifndef NO_ZBUFFER
-    if ( z_mode != Z_OFF && aga_crop )
+    // Native races clear large_depth in begin_large_raster. Only the base raster uses depth_buffer.
+    else if ( z_mode != Z_OFF && aga_crop )
     {
         for ( int y = 50; y < 150; y += 1 + half_rows )
         {
@@ -335,15 +345,6 @@ static void draw( int mask )
         memset( depth_buffer, 0, sizeof( depth_buffer ) );
     }
 #endif
-#ifdef MAKE_VISIBILITY
-    memset( owners, -1, sizeof( owners ) );
-#endif
-    scrptr = pixels;
-    scrptr1 = pixels + winw;
-    if ( large_image && !playing_intro )
-    {
-        begin_large_raster( );
-    }
 #ifndef NO_ZBUFFER
     if ( terrain_active == LAND_ADAPT )
     {

@@ -2,6 +2,7 @@
 #include <exec/libraries.h>
 #include <exec/execbase.h>
 #include <stdio.h>
+#include <stdint.h>
 #include "Profile.h"
 #include "Track.h"
 #include "ZBuffer.h"
@@ -544,6 +545,84 @@ static void present_bands( SDL_Surface *screen )
     }
 }
 
+// Read packed indices from a byte surface. The pitch need not be word-aligned.
+static inline int clear_hud_block( const Uint8 *row )
+{
+#ifdef __GNUC__
+    typedef Uint32 HudWord __attribute__(( __may_alias__ ));
+    if ( (uintptr_t)row & 3 )
+    {
+        return 0;
+    }
+    const HudWord *words = (const HudWord *)row;
+#else
+    Uint32 words[4];
+    memcpy( words, row, sizeof( words ) );
+#endif
+    return words[0] == 0xfdfdfdfdU && words[1] == 0xfdfdfdfdU &&
+           words[2] == 0xfdfdfdfdU && words[3] == 0xfdfdfdfdU;
+}
+
+// Keep the native race pixels wherever the 640-wide HUD uses index 253.
+static void compose_hud( Uint8 *dst, const Uint8 *row, const Uint8 *base )
+{
+    for ( int x = 0; x < 640; x += 16 )
+    {
+        if ( clear_hud_block( row + x ) )
+        {
+            memcpy( dst + x, base + x, 16 );
+        }
+        else
+        {
+            for ( int i = x; i < x + 16; ++i )
+            {
+                dst[i] = row[i] == 253 ? base[i] : row[i];
+            }
+        }
+    }
+}
+
+// Map four source pixels to five at 800 wide. Each output pixel has its own background.
+static void compose_wide_hud( Uint8 *dst, const Uint8 *row, const Uint8 *base )
+{
+    for ( int x = 0; x < 640; x += 16 )
+    {
+        if ( clear_hud_block( row + x ) )
+        {
+            memcpy( dst, base, 20 );
+            dst += 20;
+            base += 20;
+        }
+        else
+        {
+            for ( int i = x; i < x + 16; i += 4 )
+            {
+                dst[0] = row[i] == 253 ? base[0] : row[i];
+                dst[1] = row[i] == 253 ? base[1] : row[i];
+                dst[2] = row[i+1] == 253 ? base[2] : row[i+1];
+                dst[3] = row[i+2] == 253 ? base[3] : row[i+2];
+                dst[4] = row[i+3] == 253 ? base[4] : row[i+3];
+                dst += 5;
+                base += 5;
+            }
+        }
+    }
+}
+
+// Scale opaque frontend rows with the same 4-to-5 mapping, including palette index 253.
+static void expand_wide_menu( Uint8 *dst, const Uint8 *row )
+{
+    for ( int x = 0; x < 640; x += 4 )
+    {
+        dst[0] = row[x];
+        dst[1] = row[x];
+        dst[2] = row[x+1];
+        dst[3] = row[x+2];
+        dst[4] = row[x+3];
+        dst += 5;
+    }
+}
+
 // Composite at the original HUD coordinates over the native software image.
 static int present_indexed( SDL_Surface *screen, int intro )
 {
@@ -620,10 +699,13 @@ static int present_indexed( SDL_Surface *screen, int intro )
             if ( !intro )
             {
                 const unsigned char *base = race_image + y * video_width;
-                for ( int x = 0; x < video_width; ++x )
+                if ( video_width == 640 )
                 {
-                    int c = row[video_width == 640 ? x : x * 4 / 5];
-                    dst[x] = c == 253 ? base[x] : c;
+                    compose_hud( dst, row, base );
+                }
+                else
+                {
+                    compose_wide_hud( dst, row, base );
                 }
             }
             else if ( video_width == 640 )
@@ -632,10 +714,7 @@ static int present_indexed( SDL_Surface *screen, int intro )
             }
             else
             {
-                for ( int x = 0; x < video_width; ++x )
-                {
-                    dst[x] = row[x*4/5];
-                }
+                expand_wide_menu( dst, row );
             }
         }
     }

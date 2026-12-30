@@ -122,7 +122,9 @@ static void begin_large_raster( void )
     winh = video_height;
     scrptr = large_image;
     scrptr1 = large_image + winw;
+#ifndef NO_ZBUFFER
     span_depth = large_depth;
+#endif
     if ( z_mode != Z_OFF )
     {
         memset( large_depth, 0, winw * winh * sizeof( *large_depth ) );
@@ -137,7 +139,9 @@ static void end_large_raster( void )
     winh = 200;
     scrptr = pixels;
     scrptr1 = pixels + 320;
+#ifndef NO_ZBUFFER
     span_depth = depth_buffer;
+#endif
 }
 
 static int first_section;

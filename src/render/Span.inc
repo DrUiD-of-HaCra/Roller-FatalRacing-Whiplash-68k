@@ -183,25 +183,57 @@ static inline int setup_edge( struct Edge *e, const tPoint *points, int count, i
             continue;
         }
         int height = points[b].y - points[a].y;
-        double inv = inverse_length( height );
-        int delta = points[b].x - points[a].x;
         int skip = y - points[a].y;
-        e->dx = gradient( delta * 8192, height, inv );
-        e->dq = gradient( (vertex_q[b]-vertex_q[a]), height, inv );
-        e->q = vertex_q[a] + skip * e->dq;
-        e->x = points[a].x * 8192 + skip * e->dx;
+        int dx = (points[b].x-points[a].x) * 8192;
+        int dq = vertex_q[b] - vertex_q[a];
+        int du, dv;
+        e->x = points[a].x * 8192;
+        e->q = vertex_q[a];
         if ( perspective_uv )
         {
-            e->du = gradient( (weighted_u[b]-weighted_u[a]), height, inv );
-            e->dv = gradient( (weighted_v[b]-weighted_v[a]), height, inv );
-            e->u = weighted_u[a] + skip * e->du;
-            e->v = weighted_v[a] + skip * e->dv;
-            return 1;
+            e->u = weighted_u[a];
+            e->v = weighted_v[a];
+            du = weighted_u[b] - e->u;
+            dv = weighted_v[b] - e->v;
         }
-        e->du = gradient( (startsx[b]-startsx[a]) * affine_scale, height, inv );
-        e->dv = gradient( (startsy[b]-startsy[a]) * affine_scale, height, inv );
-        e->u = startsx[a] * affine_scale + skip * e->du;
-        e->v = startsy[a] * affine_scale + skip * e->dv;
+        else
+        {
+            e->u = startsx[a] * affine_scale;
+            e->v = startsy[a] * affine_scale;
+            du = (startsx[b]-startsx[a]) * affine_scale;
+            dv = (startsy[b]-startsy[a]) * affine_scale;
+        }
+        // A unit-height edge advances by exactly the endpoint deltas.
+        if ( height == 1 )
+        {
+            e->dx = dx;
+            e->dq = dq;
+            e->du = du;
+            e->dv = dv;
+        }
+        else if ( height == 2 )
+        {
+            e->dx = dx / 2;
+            e->dq = dq / 2;
+            e->du = du / 2;
+            e->dv = dv / 2;
+        }
+        else
+        {
+            double inv = inverse_length( height );
+            e->dx = gradient( dx, height, inv );
+            e->dq = gradient( dq, height, inv );
+            e->du = gradient( du, height, inv );
+            e->dv = gradient( dv, height, inv );
+        }
+        // Only a clipped start needs to advance from the first vertex.
+        if ( skip )
+        {
+            e->x += skip * e->dx;
+            e->q += skip * e->dq;
+            e->u += skip * e->du;
+            e->v += skip * e->dv;
+        }
         return 1;
     }
     return 0;
@@ -225,20 +257,22 @@ static inline int projected_u( float value )
 #if defined( __m68k__ ) && !defined( NO_ZBUFFER ) && !defined( SPAN_STATS )
 // Keep the 30-bit reciprocal depth for interpolation. Only narrow the stored key.
 #ifdef DEPTH16
-#define TEST_DEPTH \
+#define TEST_DEPTH( step, reject ) \
     "lsl.l #2,%0\n\t" \
     "swap %0\n\t" \
+    "add.l " step ",%3\n\t" \
     "cmp.w (%4)+,%0\n\t" \
-    "bcs.s 2f\n\t"
+    "bcs.s " reject "\n\t"
 #define WRITE_DEPTH( reg ) "move.w " reg ",-2(%4)\n\t"
 #define PRIORITY_INPUT
 #else
-// Preserve all 21 depth bits and insert the section priority into the low nine.
-#define TEST_DEPTH \
+// Advance Q after saving the current key. CMP refreshes the flags before BLT.
+#define TEST_DEPTH( step, reject ) \
     "and.l #-512,%0\n\t" \
     "or.l %[priority],%0\n\t" \
+    "add.l " step ",%3\n\t" \
     "cmp.l (%4)+,%0\n\t" \
-    "blt.s 2f\n\t"
+    "blt.s " reject "\n\t"
 #define WRITE_DEPTH( reg ) "move.l " reg ",-4(%4)\n\t"
 #define PRIORITY_INPUT [priority] "d"( depth_priority & 511 ),
 #endif
@@ -322,8 +356,8 @@ static inline void draw_column_pairs( uint8_t *dst, DepthSample *buffer, const u
             "move.l %1,%%d7\n\t"
             "rol.l #8,%%d7\n\t"
             "move.b %%d7,%0\n\t"
-            "and.w %[mask],%0\n\t"
-            "move.b (%8,%0.w),%0\n\t"
+            "and.l %[mask],%0\n\t"
+            "move.b (%8,%0.l),%0\n\t"
             "beq.s 2f\n\t"
             "move.b %0,(%5)\n\t"
             "move.b %0,1(%5)\n\t"
@@ -338,7 +372,7 @@ static inline void draw_column_pairs( uint8_t *dst, DepthSample *buffer, const u
             "dbra %6,1b"
             : "=&d"(index), "+&d"(u), "+&d"(v), "+&d"(q),
               "+&a"(buffer), "+&a"(dst), "+&d"(count), [saved] "=&a"(key)
-            : "a"(tex), "a"(du), "a"(dv), "a"(step), PRIORITY_INPUT [mask] "d"((unsigned short)span_mask)
+            : "a"(tex), "a"(du), "a"(dv), "a"(step), PRIORITY_INPUT [mask] "d"( span_mask )
             : "d7", "cc", "memory" );
         return;
     }
@@ -383,6 +417,7 @@ static inline void draw_column_pairs( uint8_t *dst, DepthSample *buffer, const u
 }
 #endif
 
+// Use a zero-extended long index for the 64- and 128-wide tile masks.
 // Sample a clipped span from one tile or a horizontal pair.
 // The 68k loops rotate U once so its integer byte can go directly into the index.
 // ADD.L advances the high 24 fraction bits. ADDX.B propagates carry into the low
@@ -529,6 +564,12 @@ static inline __attribute__(( always_inline )) void draw_span( const struct Edge
             : "+&a"(cursor), "+&d"(counter)
             : "d"(upper)
             : "cc", "memory" );
+        // DBGE leaves the count of pixels after the first possible hit.
+        // Rebase affine interpolation only. Perspective spans use the original endpoints.
+        if ( !perspective_uv )
+        {
+            first = end - 1 - counter;
+        }
         if ( (short)counter < 0 )
 #else
         int x = first;
@@ -551,8 +592,10 @@ static inline __attribute__(( always_inline )) void draw_span( const struct Edge
     double inv = inverse_length( width );
     int du = gradient( (right->u-left->u), width, inv );
     int dv = gradient( (right->v-left->v), width, inv );
-    unsigned u = left->u + (first-x0) * du;
-    unsigned v = left->v + (first-x0) * dv;
+    // The usual unclipped span starts with the exact edge values.
+    int offset = first - x0;
+    unsigned u = left->u;
+    unsigned v = left->v;
     uint8_t *dst = row + first;
     if ( depth_active )
     {
@@ -560,7 +603,13 @@ static inline __attribute__(( always_inline )) void draw_span( const struct Edge
         DepthSample *buffer = span_depth + (dst-scrptr);
 #endif
         int dq = gradient( (right->q-left->q), width, inv );
-        int q = left->q + (first-x0) * dq;
+        int q = left->q;
+        if ( offset )
+        {
+            u += offset * du;
+            v += offset * dv;
+            q += offset * dq;
+        }
         int length = end - first;
         int uq = (int)( u ), vq = (int)( v );
         int duq = du, dvq = dv;
@@ -585,9 +634,14 @@ static inline __attribute__(( always_inline )) void draw_span( const struct Edge
                         count_px = (count_px+1) >> 1;
                     }
                 }
+                // Issue the divide before advancing U and V. The empty asm gives GCC
+                // a scheduling dependency without changing the block length.
+                float finish = projection_scale / (q+count_px*dq);
+#ifdef __m68k__
+                __asm__ volatile( "" : "+d"( count_px ) : "f"( finish ) );
+#endif
                 uq += count_px * duq;
                 vq += count_px * dvq;
-                float finish = projection_scale / (q+count_px*dq);
                 next_u = projected_u( uq * finish );
                 next_v = (int)( vq * finish );
                 // Native 640 and 800 pixel races can exceed the reciprocal table.
@@ -616,52 +670,63 @@ static inline __attribute__(( always_inline )) void draw_span( const struct Edge
                     "move.l %2,%0\n\t"
                     "swap %0\n\t"
                     "move.b %1,%0\n\t"
-                    "and.w %8,%0\n\t"
-                    "move.b (%5,%0.w),(%3)+\n\t"
+                    "add.l %7,%2\n\t"
+                    "and.l %8,%0\n\t"
                     "add.l %6,%1\n\t"
                     "addx.b %[whole],%1\n\t"
-                    "add.l %7,%2\n\t"
+                    "move.b (%5,%0.l),(%3)+\n\t"
                     "dbra %4,1b"
                     : "=&d"(index), "+&d"(u), "+&d"(v), "+&a"(dst), "+&d"(count)
-                    : "a"(tex), "d"((unsigned)du << 8), "d"(dv), "dm"((unsigned short)span_mask), [whole] "d"((unsigned)du >> 24)
+                    : "a"(tex), "d"((unsigned)du << 8), "d"(dv), "dm"( span_mask ), [whole] "d"((unsigned)du >> 24)
                     : "cc", "memory" );
                 q += count_px * dq;
             }
 #ifndef NO_ZBUFFER
             else if ( solid )
             {
-                // A passing pixel advances dst on store. Only rejected samples need ADDQ.
+                // Draw pairs with one DBRA. Odd spans start at the second sample.
                 unsigned index;
                 int count = count_px - 1;
+#define SOLID_SAMPLE( reject ) \
+                    "move.l %3,%0\n\t" \
+                    TEST_DEPTH( "%10", reject ) \
+                    WRITE_DEPTH( "%0" ) \
+                    "move.l %2,%0\n\t" \
+                    "swap %0\n\t" \
+                    "move.b %1,%0\n\t" \
+                    "add.l %9,%2\n\t" \
+                    "and.l %[mask],%0\n\t" \
+                    "add.l %8,%1\n\t" \
+                    "addx.b %[whole],%1\n\t" \
+                    "move.b (%7,%0.l),(%5)+\n\t"
+#define SKIP_SAMPLE \
+                    "addq.l #1,%5\n\t" \
+                    "add.l %8,%1\n\t" \
+                    "addx.b %[whole],%1\n\t" \
+                    "add.l %9,%2\n\t"
                 __asm__ volatile(
                     "rol.l #8,%1\n\t"
+                    "lsr.w #1,%6\n\t"
+                    "bcc.s 3f\n\t"
                     "1:\n\t"
-                    "move.l %3,%0\n\t"
-                    TEST_DEPTH
-                    WRITE_DEPTH( "%0" )
-                    "move.l %2,%0\n\t"
-                    "swap %0\n\t"
-                    "move.b %1,%0\n\t"
-                    "and.w %[mask],%0\n\t"
-                    "add.l %8,%1\n\t"
-                    "addx.b %[whole],%1\n\t"
-                    "add.l %9,%2\n\t"
-                    "move.b (%7,%0.w),(%5)+\n\t"
-                    "add.l %10,%3\n\t"
+                    SOLID_SAMPLE( "4f" )
+                    "3:\n\t"
+                    SOLID_SAMPLE( "2f" )
                     "dbra %6,1b\n\t"
-                    "bra.s 3f\n\t"
+                    "bra.s 5f\n\t"
+                    "4:\n\t"
+                    SKIP_SAMPLE
+                    "bra.s 3b\n\t"
                     "2:\n\t"
-                    "addq.l #1,%5\n\t"
-                    "add.l %8,%1\n\t"
-                    "addx.b %[whole],%1\n\t"
-                    "add.l %9,%2\n\t"
-                    "add.l %10,%3\n\t"
+                    SKIP_SAMPLE
                     "dbra %6,1b\n\t"
-                    "3:"
+                    "5:"
                     : "=&d"(index), "+&d"(u), "+&d"(v), "+&d"(q),
                       "+&a"(buffer), "+&a"(dst), "+&d"(count)
-                    : "a"(tex), "a"((unsigned)du << 8), "a"(dv), "a"(dq), PRIORITY_INPUT [mask] "d"((unsigned short)span_mask), [whole] "d"((unsigned)du >> 24)
+                    : "a"(tex), "a"((unsigned)du << 8), "a"(dv), "a"(dq), PRIORITY_INPUT [mask] "d"( span_mask ), [whole] "d"((unsigned)du >> 24)
                     : "cc", "memory" );
+#undef SKIP_SAMPLE
+#undef SOLID_SAMPLE
             }
 #endif
             else if ( direct_span && tex )
@@ -674,50 +739,57 @@ static inline __attribute__(( always_inline )) void draw_span( const struct Edge
                     "move.l %2,%0\n\t"
                     "swap %0\n\t"
                     "move.b %1,%0\n\t"
-                    "and.w %8,%0\n\t"
-                    "move.b (%5,%0.w),%0\n\t"
+                    "add.l %7,%2\n\t"
+                    "and.l %8,%0\n\t"
+                    "add.l %6,%1\n\t"
+                    "addx.b %[whole],%1\n\t"
+                    "move.b (%5,%0.l),%0\n\t"
                     "beq.s 2f\n\t"
                     "move.b %0,(%3)\n"
                     "2:\n\t"
                     "addq.l #1,%3\n\t"
-                    "add.l %6,%1\n\t"
-                    "addx.b %[whole],%1\n\t"
-                    "add.l %7,%2\n\t"
                     "dbra %4,1b"
                     : "=&d"(index), "+&d"(u), "+&d"(v), "+&a"(dst), "+&d"(count)
-                    : "a"(tex), "d"((unsigned)du << 8), "d"(dv), "dm"((unsigned short)span_mask), [whole] "d"((unsigned)du >> 24)
+                    : "a"(tex), "d"((unsigned)du << 8), "d"(dv), "dm"( span_mask ), [whole] "d"((unsigned)du >> 24)
                     : "cc", "memory" );
                 q += count_px * dq;
             }
 #ifndef NO_ZBUFFER
             else if ( tex )
             {
+                // Depth rejection still needs both UV steps. Alpha rejection only skips the store.
                 unsigned index, key;
                 int count = count_px - 1;
                 __asm__ volatile(
                     "rol.l #8,%1\n\t"
                     "1:\n\t"
                     "move.l %3,%0\n\t"
-                    TEST_DEPTH
+                    TEST_DEPTH( "%11", "2f" )
                     "move.l %0,%[saved]\n\t"
                     "move.l %2,%0\n\t"
                     "swap %0\n\t"
                     "move.b %1,%0\n\t"
-                    "and.w %[mask],%0\n\t"
-                    "move.b (%8,%0.w),%0\n\t"
-                    "beq.s 2f\n\t"
-                    "move.b %0,(%5)\n\t"
+                    "add.l %10,%2\n\t"
+                    "and.l %[mask],%0\n\t"
+                    "add.l %9,%1\n\t"
+                    "addx.b %[whole],%1\n\t"
+                    "move.b (%8,%0.l),%0\n\t"
+                    "beq.s 3f\n\t"
+                    "move.b %0,(%5)+\n\t"
                     WRITE_DEPTH( "%[saved]" )
+                    "dbra %6,1b\n\t"
+                    "bra.s 4f\n\t"
                     "2:\n\t"
-                    "addq.l #1,%5\n\t"
                     "add.l %9,%1\n\t"
                     "addx.b %[whole],%1\n\t"
                     "add.l %10,%2\n\t"
-                    "add.l %11,%3\n\t"
-                    "dbra %6,1b"
+                    "3:\n\t"
+                    "addq.l #1,%5\n\t"
+                    "dbra %6,1b\n\t"
+                    "4:"
                     : "=&d"(index), "+&d"(u), "+&d"(v), "+&d"(q),
                       "+&a"(buffer), "+&a"(dst), "+&d"(count), [saved] "=&a"(key)
-                    : "a"(tex), "a"((unsigned)du << 8), "a"(dv), "a"(dq), PRIORITY_INPUT [mask] "d"((unsigned short)span_mask), [whole] "d"((unsigned)du >> 24)
+                    : "a"(tex), "a"((unsigned)du << 8), "a"(dv), "a"(dq), PRIORITY_INPUT [mask] "d"( span_mask ), [whole] "d"((unsigned)du >> 24)
                     : "cc", "memory" );
             }
 #endif
@@ -781,6 +853,8 @@ static inline __attribute__(( always_inline )) void draw_span( const struct Edge
         while ( length );
         return;
     }
+    u += offset * du;
+    v += offset * dv;
 #if defined( __m68k__ ) && !defined( SPAN_STATS )
     unsigned index;
     int count = end - first - 1;
@@ -792,11 +866,11 @@ static inline __attribute__(( always_inline )) void draw_span( const struct Edge
             "move.l %2,%0\n\t"
             "swap %0\n\t"
             "move.b %1,%0\n\t"
-            "and.w #0x3f3f,%0\n\t"
+            "add.l %8,%2\n\t"
+            "and.l #0x3f3f,%0\n\t"
             "add.l %7,%1\n\t"
             "addx.b %[whole],%1\n\t"
-            "add.l %8,%2\n\t"
-            "move.b (%6,%0.w),(%3)+\n\t"
+            "move.b (%6,%0.l),(%3)+\n\t"
             "dbra %4,1b"
             : "=&d"(index), "+&d"(u), "+&d"(v), "+&a"(dst), "+&d"(count)
             : "0"(0), "a"(tex), "d"((unsigned)du << 8), "d"(dv), [whole] "d"((unsigned)du >> 24)
@@ -812,11 +886,11 @@ static inline __attribute__(( always_inline )) void draw_span( const struct Edge
         "move.l %2,%0\n\t"
         "swap %0\n\t"
         "move.b %1,%0\n\t"
-        "and.w #0x3f3f,%0\n\t"
+        "add.l %8,%2\n\t"
+        "and.l #0x3f3f,%0\n\t"
         "add.l %7,%1\n\t"
         "addx.b %[whole],%1\n\t"
-        "add.l %8,%2\n\t"
-        "move.b (%6,%0.w),%0\n\t"
+        "move.b (%6,%0.l),%0\n\t"
         "beq.s 2f\n\t"
         "move.b %0,(%3)\n"
         "2:\n\t"
@@ -825,11 +899,11 @@ static inline __attribute__(( always_inline )) void draw_span( const struct Edge
         "move.l %2,%0\n\t"
         "swap %0\n\t"
         "move.b %1,%0\n\t"
-        "and.w #0x3f3f,%0\n\t"
+        "add.l %8,%2\n\t"
+        "and.l #0x3f3f,%0\n\t"
         "add.l %7,%1\n\t"
         "addx.b %[whole],%1\n\t"
-        "add.l %8,%2\n\t"
-        "move.b (%6,%0.w),%0\n\t"
+        "move.b (%6,%0.l),%0\n\t"
         "beq.s 2f\n\t"
         "move.b %0,(%3)\n"
         "2:\n\t"

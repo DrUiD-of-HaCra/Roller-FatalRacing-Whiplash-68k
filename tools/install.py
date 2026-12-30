@@ -245,8 +245,8 @@ def convert( files, out, helper ):
         if name != "Start":
             shutil.copyfile( base / (name + ".info"), out / (name + ".info") )
     (out / "SDL-README.txt").write_text(
-        "Use the SDL12RTG.library from the RC15 Libs drawer in LIBS:.\n"
-        "RC15 uses SDL 1.2.15-RTG r14, SDL12RTG.library 1.15 with MiniGL support.\n"
+        "Use the SDL12RTG.library from the RC16 Libs drawer in LIBS:.\n"
+        "RC16 uses SDL 1.2.15-RTG r14, SDL12RTG.library 1.15 with MiniGL support.\n"
         "Quit SDL clients first. Reboot if an older library stays resident.\n"
         "Execute Start restores your display. ROLLER AGA starts track 5 with 5 cars.\nEsc, then S opens Amiga Settings. MiniGL is optional.\n",
         encoding = "ascii" )

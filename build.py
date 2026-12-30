@@ -64,7 +64,7 @@ def main( ):
         sdk = sdk / "SDK"
     for name in ("include/SDL/SDL.h", "lib/libSDL12RTG.a", "lib/libGL.a"):
         if not (sdk / name).is_file( ):
-            parser.error( f"Missing {sdk / name}. Pass --sdk with the SDL12-RTG SDK from the RC15 release" )
+            parser.error( f"Missing {sdk / name}. Pass --sdk with the SDL12-RTG SDK from the RC16 release" )
     build( args.edition, args.cc, sdk, args.renderer )
 
 if __name__ == "__main__":
